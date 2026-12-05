@@ -1,4 +1,4 @@
-# Sentinel (`v1.0.1`) — Deterministic AI Voice Agent Safety & Invariant Verification Engine
+# Sentinel (`v1.0.2`) — Deterministic AI Voice Agent Safety & Invariant Verification Engine
 
 Sentinel is a deterministic, zero-runtime-dependency verification framework for financial AI voice agents (repayment reminders, customer service, and loan collections). It ingests structured telephony/platform events and ASR transcripts, enforces trust boundaries, evaluates temporal finite-state invariants against versioned policy-as-code rules, redacts supported sensitive patterns across output surfaces, and emits reproducible `PASS`, `REVIEW`, and `FAIL` verdicts.
 
@@ -23,7 +23,7 @@ docker build --no-cache -t sentinel:latest . ; if ($LASTEXITCODE -eq 0) { docker
 ```
 
 - **Earlier Verified Manual Docker Result**: Prior manual validation on a working Docker daemon with pre-downloaded base layers completed the digest-pinned build plus offline `--network=none` sample audit in **`13.007 seconds`** running as non-root user `sentinel` and reproducing all seven sample verdicts (`PASS=2 REVIEW=2 FAIL=3`).
-- **Distinction from Subsequent Local Attempts**: On this Windows host, subsequent `docker build` attempts in this workspace failed locally due to host Docker Desktop / corporate TLS proxy issues (`auth.docker.io` `x509: certificate signed by unknown authority` and Docker Desktop pipe `//./pipe/dockerDesktopLinuxEngine/_ping` HTTP `500`), so container execution of the updated `v1.0.1` snapshot has **not** been re-verified locally and runs remotely in CI or on a healthy Docker host.
+- **Later Attempts & Cross-Platform `v1.0.2` Container Verification**: Some sandboxed/host corporate-proxy environments blocked Docker Hub registry access (`auth.docker.io` `x509` TLS proxy error) or daemon socket access. Once Docker Desktop Linux containers were accessible outside the terminal sandbox, `v1.0.2` verified clean Linux container `docker build --no-cache` (with `python:3.12.10-slim@sha256:fd95fa22...`), non-root `uid=1000(sentinel)`, offline `--network=none` sample audit (`PASS=2 REVIEW=2 FAIL=3`), and Linux CI benchmark execution (`--sizes 1000 --reps 1 --workers 2`).
 
 ### Option B — Standard-Library Native Python 3.12 Fallback (No Virtual Environment Required)
 
@@ -41,12 +41,12 @@ $env:PYTHONPATH="src"; python -m sentinel audit --input data/sample_calls.jsonl 
 
 ---
 
-## Measured Results (`v1.0.1`)
+## Measured Results (`v1.0.1` / `v1.0.2`)
 
-- **Test Suite & Evaluation**: `93` automated tests passing (`.venv\Scripts\python.exe -m pytest --cov=sentinel --cov-branch`); `72/72` on `data/eval_corpus.jsonl` (`0/20` critical false-safes); `36/36` on `data/challenge_corpus.jsonl` (`0/11` critical false-safes).
-- **100,000-Record Release Candidate (`v1.0.1`, `--stream-out`, `ProcessPool w=4, c=500`)**: **`5,449.31 accepted calls/sec`** (`98,010` accepted calls, `694,235` events, `17.99s`, `p50=0.313 ms` / `p95=1.037 ms` / `p99=1.949 ms`, `53.92 MB` parent RSS / `27.18 MB` max worker RSS).
-- **10,000-Record Equivalent `--stream-out` Comparison**: Phase 3 optimization delivered `4.73×` (`372.91 -> 1,764.85 calls/s`); `v1.0.1` once-per-worker policy/limit initialization reaches `4,154.33 accepted calls/sec` (`2.36s`, `p95=1.112 ms`).
-- **1,000,000-Record Stress *(Phase 3 historical measurement, not rerun in `v1.0.1`; `--stream-out`, `w=4, c=1000`)***: `2,860.31 accepted calls/sec` (`979,868` accepted calls, `342.57s`, `1.55 GB` JSONL, `6.95M` events, `p95=2.085 ms`, `200.37 MB` parent RSS, `0` lost records).
+- **Test Suite & Evaluation (`v1.0.2`)**: All unit, property, adversarial, E2E, and cross-platform harness tests pass; `72/72` on `data/eval_corpus.jsonl` (`0/20` critical false-safes); `36/36` on `data/challenge_corpus.jsonl` (`0/11` critical false-safes).
+- **100,000-Record Harness Benchmark (`v1.0.1`, `--stream-out`, `ProcessPool w=4, c=500`)**: **`5,449.31 accepted calls/sec`** (`98,010` accepted calls, `694,235` events, `17.99s`, `p50=0.313 ms` / `p95=1.037 ms` / `p99=1.949 ms`, `53.92 MB` parent RSS / `27.18 MB` max worker RSS) measured via `benchmarks/run_benchmarks.py` *(in `v1.0.2`, `run_benchmarks.py` also adds `_init_bench_worker` matching `verifier.py`'s `_init_audit_worker` path and cross-platform Linux/macOS instrumentation)*.
+- **10,000-Record Equivalent `--stream-out` Comparison**: Phase 3 optimization delivered `4.73×` (`372.91 -> 1,764.85 calls/s`); `v1.0.1` harness `10k w=4` measured `4,154.33 accepted calls/sec` (`2.36s`, `p95=1.112 ms`).
+- **1,000,000-Record Stress *(Phase 3 historical measurement, preserved; `--stream-out`, `w=4, c=1000`)***: `2,860.31 accepted calls/sec` (`979,868` accepted calls, `342.57s`, `1.55 GB` JSONL, `6.95M` events, `p95=2.085 ms`, `200.37 MB` parent RSS, `0` lost records).
 
 ## Architecture Overview
 

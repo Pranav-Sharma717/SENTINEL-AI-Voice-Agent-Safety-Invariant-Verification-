@@ -14,64 +14,134 @@ import sys
 import tempfile
 import time
 import tracemalloc
-import winreg
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from benchmarks.workload_generator import config_for_profile, generate_workload_jsonl
 from sentinel.ingestion import IngestionLimits, iter_bounded_lines, parse_call_line
-from sentinel.policy import load_policy
+from sentinel.policy import PolicyDocument, load_policy
 from sentinel.schemas import MalformedRecord, Verdict, compute_sha256
 from sentinel.verifier import audit_call_record, audit_jsonl_batch, compute_verdict
 
 
-class _MEMORYSTATUSEX(ctypes.Structure):
-    _fields_ = [
-        ("dwLength", ctypes.c_ulong),
-        ("dwMemoryLoad", ctypes.c_ulong),
-        ("ullTotalPhys", ctypes.c_ulonglong),
-        ("ullAvailPhys", ctypes.c_ulonglong),
-        ("ullTotalPageFile", ctypes.c_ulonglong),
-        ("ullAvailPageFile", ctypes.c_ulonglong),
-        ("ullTotalVirtual", ctypes.c_ulonglong),
-        ("ullAvailVirtual", ctypes.c_ulonglong),
-        ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
-    ]
+if sys.platform == "win32":
+
+    class _MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_ulong),
+            ("dwMemoryLoad", ctypes.c_ulong),
+            ("ullTotalPhys", ctypes.c_ulonglong),
+            ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong),
+            ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong),
+            ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
+
+    class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_ulong),
+            ("PageFaultCount", ctypes.c_ulong),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
 
 
-class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
-    _fields_ = [
-        ("cb", ctypes.c_ulong),
-        ("PageFaultCount", ctypes.c_ulong),
-        ("PeakWorkingSetSize", ctypes.c_size_t),
-        ("WorkingSetSize", ctypes.c_size_t),
-        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-        ("QuotaPagedPoolUsage", ctypes.c_size_t),
-        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-        ("PagefileUsage", ctypes.c_size_t),
-        ("PeakPagefileUsage", ctypes.c_size_t),
-    ]
+def _detect_cpu_model() -> str | None:
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+            ) as k:
+                val = str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).strip()
+                if val:
+                    return val
+        except OSError:
+            pass
+    elif sys.platform.startswith("linux"):
+        try:
+            cpu_fields: dict[str, str] = {}
+            for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                key, sep, rhs = line.partition(":")
+                if sep and rhs.strip():
+                    k_norm = key.strip().lower()
+                    if k_norm in ("model name", "hardware", "model") and k_norm not in cpu_fields:
+                        cpu_fields[k_norm] = rhs.strip()
+            for preferred in ("model name", "hardware", "model"):
+                if preferred in cpu_fields:
+                    return cpu_fields[preferred]
+        except OSError:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            proc = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip()
+        except Exception:
+            pass
+
+    fallback = (platform.processor() or platform.machine() or "").strip()
+    return fallback or None
+
+
+def _detect_ram_gb() -> float | None:
+    if sys.platform == "win32":
+        try:
+            mem = _MEMORYSTATUSEX(dwLength=ctypes.sizeof(_MEMORYSTATUSEX))
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)) and mem.ullTotalPhys > 0:
+                return round(mem.ullTotalPhys / (1024**3), 2)
+        except Exception:
+            return None
+    else:
+        try:
+            if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names and "SC_PAGE_SIZE" in os.sysconf_names:
+                pages = os.sysconf("SC_PHYS_PAGES")
+                page_size = os.sysconf("SC_PAGE_SIZE")
+                if pages > 0 and page_size > 0:
+                    return round((pages * page_size) / (1024**3), 2)
+        except (OSError, ValueError):
+            pass
+        if sys.platform.startswith("linux"):
+            try:
+                for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if line.startswith("MemTotal:"):
+                        parts = line.split()
+                        if len(parts) >= 2 and parts[1].isdigit():
+                            kb = int(parts[1])
+                            if kb > 0:
+                                return round(kb / (1024**2), 2)
+            except OSError:
+                pass
+        elif sys.platform == "darwin":
+            try:
+                proc = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=1)
+                if proc.returncode == 0 and proc.stdout.strip().isdigit():
+                    b = int(proc.stdout.strip())
+                    if b > 0:
+                        return round(b / (1024**3), 2)
+            except Exception:
+                pass
+    return None
 
 
 def get_hardware_metadata() -> dict[str, Any]:
-    cpu = "unknown"
-    try:
-        k = winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
-        )
-        cpu = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
-    except OSError:
-        cpu = platform.processor() or "unknown"
-
-    ram_gb = None
-    try:
-        mem = _MEMORYSTATUSEX(dwLength=ctypes.sizeof(_MEMORYSTATUSEX))
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem))
-        ram_gb = round(mem.ullTotalPhys / (1024**3), 2)
-    except Exception:
-        pass
+    cpu = _detect_cpu_model()
+    ram_gb = _detect_ram_gb()
 
     commit = "uncommitted"
     try:
@@ -86,35 +156,52 @@ def get_hardware_metadata() -> dict[str, Any]:
     except Exception:
         pass
 
+    exec_env = "container" if Path("/.dockerenv").exists() else "native"
+
     return {
         "os": platform.platform(),
         "python_version": platform.python_version(),
         "cpu_model": cpu,
         "logical_cores": os.cpu_count(),
         "ram_gb": ram_gb,
-        "execution_environment": "native",
+        "execution_environment": exec_env,
         "git_commit": commit,
     }
 
 
 def get_process_peak_rss_mb() -> float | None:
+    if sys.platform == "win32":
+        try:
+            psapi = ctypes.WinDLL("psapi")
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            psapi.GetProcessMemoryInfo.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+                ctypes.c_ulong,
+            ]
+            psapi.GetProcessMemoryInfo.restype = ctypes.c_bool
+            pmc = _PROCESS_MEMORY_COUNTERS(cb=ctypes.sizeof(_PROCESS_MEMORY_COUNTERS))
+            handle = kernel32.GetCurrentProcess()
+            if psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb) and pmc.PeakWorkingSetSize > 0:
+                return round(pmc.PeakWorkingSetSize / (1024**2), 3)
+        except Exception:
+            return None
+        return None
+
     try:
-        psapi = ctypes.WinDLL("psapi")
-        kernel32 = ctypes.WinDLL("kernel32")
-        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
-        psapi.GetProcessMemoryInfo.argtypes = [
-            ctypes.c_void_p,
-            ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
-            ctypes.c_ulong,
-        ]
-        psapi.GetProcessMemoryInfo.restype = ctypes.c_bool
-        pmc = _PROCESS_MEMORY_COUNTERS(cb=ctypes.sizeof(_PROCESS_MEMORY_COUNTERS))
-        handle = kernel32.GetCurrentProcess()
-        if psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
-            return round(pmc.PeakWorkingSetSize / (1024**2), 3)
+        import resource
+
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        max_rss = getattr(usage, "ru_maxrss", 0)
+        if not max_rss or max_rss <= 0:
+            return None
+        # macOS reports ru_maxrss in bytes; Linux/BSD report ru_maxrss in KiB.
+        if sys.platform == "darwin":
+            return round(max_rss / (1024**2), 3)
+        return round(max_rss / 1024.0, 3)
     except Exception:
-        pass
-    return None
+        return None
 
 
 def _percentile(sorted_vals: list[float], p: float) -> float:
@@ -234,14 +321,30 @@ def run_sequential_timed(
         },
         "verdict_counts": verdict_counts,
         "canonical_sample_digest": full_digest,
+        "execution_path": "benchmarks.run_benchmarks:run_sequential_timed",
     }
 
 
-def _process_chunk_worker(args: tuple[list[tuple[int, str]], str, bool]) -> dict[str, Any]:
+_BENCH_POLICY: PolicyDocument | None = None
+_BENCH_LIMITS: IngestionLimits | None = None
+_BENCH_SERIALIZE_OUT: bool = False
+
+
+def _init_bench_worker(policy: PolicyDocument, limits: IngestionLimits, serialize_out: bool) -> None:
+    """Bind validated PolicyDocument snapshot and IngestionLimits once per benchmark worker."""
+    global _BENCH_POLICY, _BENCH_LIMITS, _BENCH_SERIALIZE_OUT
+    _BENCH_POLICY = policy
+    _BENCH_LIMITS = limits
+    _BENCH_SERIALIZE_OUT = serialize_out
+
+
+def _process_chunk_worker(chunk: list[tuple[int, str]]) -> dict[str, Any]:
     """Worker entrypoint for bounded ProcessPoolExecutor chunked execution (Windows spawn safe)."""
-    chunk, policy_path_str, serialize_out = args
-    policy = load_policy(policy_path_str)
-    limits = IngestionLimits()
+    if _BENCH_POLICY is None or _BENCH_LIMITS is None:
+        raise RuntimeError("Benchmark worker was not initialized with policy and ingestion limits.")
+    policy = _BENCH_POLICY
+    limits = _BENCH_LIMITS
+    serialize_out = _BENCH_SERIALIZE_OUT
 
     results_min: list[tuple[str, bytes, str, int, str | None]] = []
     lat_ms: list[float] = []
@@ -278,6 +381,7 @@ def run_parallel_chunked(
     stream_out_path: Path | None = None,
 ) -> dict[str, Any]:
     """Bounded chunked parallel execution preserving deterministic call_id ordering."""
+    policy = load_policy(policy_path)
     limits = IngestionLimits()
     t0 = time.perf_counter_ns()
     pool_cls = ThreadPoolExecutor if use_threads else ProcessPoolExecutor
@@ -291,14 +395,14 @@ def run_parallel_chunked(
     dup_calls = 0
     total_events = 0
     lat_sample: list[float] = []
-    max_worker_rss_mb = 0.0
+    max_worker_rss_mb: float | None = None
     out_handle = stream_out_path.open("w", encoding="utf-8", buffering=1024 * 1024) if stream_out_path else None
 
     def _consume_result(res_dict: dict[str, Any]) -> None:
         nonlocal rejected, dup_calls, total_events, max_worker_rss_mb
         rejected += res_dict["rejected"]
         wrss = res_dict.get("worker_rss_mb")
-        if wrss is not None and wrss > max_worker_rss_mb:
+        if wrss is not None and (max_worker_rss_mb is None or wrss > max_worker_rss_mb):
             max_worker_rss_mb = wrss
         if len(lat_sample) < 20_000:
             lat_sample.extend(res_dict["lat_ms"])
@@ -320,7 +424,11 @@ def run_parallel_chunked(
                         seen_calls[call_id] = (prev_fp, new_v)
 
     try:
-        with pool_cls(max_workers=workers) as pool:
+        with pool_cls(
+            max_workers=workers,
+            initializer=_init_bench_worker,
+            initargs=(policy, limits, serialize_out),
+        ) as pool:
             in_flight = []
             chunk: list[tuple[int, str]] = []
             with input_path.open("r", encoding="utf-8", errors="replace") as handle:
@@ -331,13 +439,13 @@ def run_parallel_chunked(
                         continue
                     chunk.append((line_no, item))
                     if len(chunk) >= chunk_size:
-                        in_flight.append(pool.submit(_process_chunk_worker, (chunk, str(policy_path), serialize_out)))
+                        in_flight.append(pool.submit(_process_chunk_worker, chunk))
                         chunk = []
                         if len(in_flight) >= max_in_flight:
                             done_fut = in_flight.pop(0)
                             _consume_result(done_fut.result())
                 if chunk:
-                    in_flight.append(pool.submit(_process_chunk_worker, (chunk, str(policy_path), serialize_out)))
+                    in_flight.append(pool.submit(_process_chunk_worker, chunk))
             for fut in in_flight:
                 _consume_result(fut.result())
     finally:
@@ -367,9 +475,10 @@ def run_parallel_chunked(
             "p99": _percentile(lat_sample, 99),
             "samples": len(lat_sample),
         },
-        "max_single_worker_peak_rss_mb": round(max_worker_rss_mb, 3),
+        "max_single_worker_peak_rss_mb": round(max_worker_rss_mb, 3) if max_worker_rss_mb is not None else None,
         "verdict_counts": verdict_counts,
         "canonical_sample_digest": full_digest,
+        "execution_path": "benchmarks.run_benchmarks:run_parallel_chunked(init_worker)",
     }
 
 
