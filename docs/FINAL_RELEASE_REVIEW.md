@@ -1,17 +1,17 @@
 # Sentinel — Final Independent Engineering Audit & Release Review
 
-**Review Date**: 2026-12-04  
+**Review Date**: 2026-12-05 (`v1.0.1` Corrective Maintenance Release)  
 **Repository**: `D:\yubi_assignment`  
-**Reviewer Scope**: Independent Phase 5 release certification (Problem Statement 4 — AI Voice Agent Safety & Invariant Verification).  
-**External Assignment PDF**: Not present in workspace; requirements evaluated against the documented specification.
+**Reviewer Scope**: Independent review corrections (`P0`–`P2`) following commit `346ceca3fabbddc7975d06ba927d533ecd1ff707` (`v1.0.0`) for Problem Statement 4 — AI Voice Agent Safety & Invariant Verification.  
+**External Assignment PDF**: Not present in workspace; requirements evaluated against the documented specification and external review findings.
 
 ---
 
 ## 1. Executive Assessment
 
-Sentinel's core verification engine, invariant suite, property-based testing, evaluation rigor, and throughput scaling meet high engineering standards with zero external runtime dependencies. During Phase 5 and Final Release Freeze, **6 concrete defects/discrepancies** (P0–P2) were resolved, benchmarks (`Phase 5 RC 100k = 22.24s / 4,407.02 calls/s`, `4.73×` comparable speedup, `Phase 3 historical 1M stress = 342.57s`) were reconciled across JSON, UI, and documentation, `Dockerfile` was pinned to the multi-platform SHA-256 digest, and a clean-checkout execution without `.venv` was verified. However, **clean Docker container build (`//./pipe/dockerDesktopLinuxEngine/_ping` HTTP 500 locally + earlier `auth.docker.io` TLS proxy error)**, **GitHub Actions CI**, and **live Chrome DevTools visual inspection (`DevToolsActivePort` ENOENT)** remain unverified locally.
+Sentinel's core verification engine, invariant suite, property-based testing, evaluation rigor, and throughput scaling meet high engineering standards with zero external runtime dependencies. During this `v1.0.1` corrective release, **all P0–P2 external review findings** were reproduced via failing regression tests (`tests/test_release_v101_regressions.py`), resolved, and verified across CI workflow alignment (`ubuntu-24.04`, Node 24 actions), 8-section Yubi `SUBMISSION.md` compliance, scoped authorization, bounded Decimal arithmetic (`[0, 10^12]`, scale `<= 6`), streaming verdict counter reconciliation, parallel `IngestionLimits`/`PolicyDocument` propagation, output-boundary redaction, deep JSON `RecursionError` quarantine, multi-conflict arrival order independence, and running cross-source skew checks. `.dockerignore` was added, `README.md` elevated one-command execution (Docker + native stdlib fallback), and project version metadata was reconciled to `1.0.1`. However, **fresh `v1.0.1` Docker container build/run** (blocked locally by Docker Desktop pipe HTTP `500` / prior TLS proxy error, distinct from an earlier `13.007s` verified manual build/run as non-root `sentinel` with all 7 sample verdicts), **remote GitHub Actions CI**, and **live Chrome DevTools inspection** remain unverified on this host.
 
-**Release Recommendation**: **`CONDITIONAL GO`** — Core engine, `84/84` tests (`91%` coverage), clean-checkout native execution (`14.24ms`), and reconciled documentation/UI are release-ready; final sign-off requires populating the 5 candidate metadata placeholders in [SUBMISSION.md](../SUBMISSION.md) and verifying `docker build && docker run` / CI on a healthy Docker/TLS host. See [RELEASE_MANIFEST.md](RELEASE_MANIFEST.md) for the full release freeze manifest and git release commands.
+**Release Recommendation**: **`CONDITIONAL GO`** — Engine correctness, `93/93` passing tests (`92%` combined coverage), `72/72` & `36/36` corpora (`0` critical false-safes), `17.99s` `100k` RC benchmark (`5,449.31` acc. calls/s), and documentation are verified; final `v1.0.1` publish requires user confirmation of candidate/AI tool metadata in [SUBMISSION.md](../SUBMISSION.md), authorization to commit/tag/push `v1.0.1`, and remote CI/Docker confirmation on GitHub Actions. See [RELEASE_MANIFEST.md](RELEASE_MANIFEST.md).
 
 ---
 
@@ -34,23 +34,24 @@ Sentinel's core verification engine, invariant suite, property-based testing, ev
 ## 3. Final Test & Coverage Results
 
 - **Command**: `.venv\Scripts\python.exe -m pytest -v --cov=sentinel --cov-branch --cov-report=term-missing`
-- **Result**: **84 passed, 0 failed, 0 skipped** in `17.58s`.
-- **Combined Statement & Branch Coverage**: **91%** (`1,770` statements / `120` missed; `656` branches / `83` partial; `invariants.py` 98%, `schemas.py` 97%, `text_analysis.py` 97%, `fsm.py` 97%, `redaction.py` 96%, `ingestion.py` 94%, `policy.py` 89%, `evaluation.py` 88%, `verifier.py` 86%, `web.py` 85%, `cli.py` 81%).
+- **Result**: **93 passed, 0 failed, 0 skipped** in `22.31s`.
+- **Combined Statement & Branch Coverage**: **92%** (`1,874` statements / `116` missed; `712` branches / `77` partial; `redaction.py` 100%, `schemas.py` 99%, `invariants.py` 98%, `text_analysis.py` 97%, `fsm.py` 96%, `ingestion.py` 95%, `policy.py` 89%, `evaluation.py` 88%, `verifier.py` 87%, `web.py` 87%, `cli.py` 81%).
 
 ---
 
-## 4. Final Release-Candidate Benchmark Results (`D:\yubi_assignment\out\phase5_rc_bench.json`)
+## 4. Final Release-Candidate Benchmark Results (`D:\yubi_assignment\out\v101_rc_bench.json`)
 
 *Hardware*: `Windows-11-10.0.26300-SP0`, Python `3.12.10`, `11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz` (`8` logical / `4` physical cores), `7.7 GB` RAM, `nominal_mixed`, `seed=42`, `--stream-out`, `--temp-dir out/_bench_tmp`.
 
 | Scale (Input Records) | Mode | Accepted Calls | Wall Time (ms) | Accepted Calls/s | Events/s | `p50 / p95 / p99` (ms) | Peak RSS |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| **1,000** (`6,707` ev, `21` rej.) | Seq (3-rep med.) | `979` | `1,319.99` | `741.67` | `5,081.1` | `0.418 / 1.603 / 10.078` | `29.28 MB` |
-| **10,000** (`69,524` ev, `186` rej.) | Seq (3-rep med.) | `9,814` | `7,029.61` | `1,396.09` | `9,890.2` | `0.292 / 1.054 / 2.467` | `29.28 MB` |
-| **100,000** (`694,235` ev, `1,990` rej.) | `ProcessPool(w=4, c=500)` | `98,010` | `22,239.50` | `4,407.02` | `31,216.3` | `0.368 / 1.263 / 2.324` | `52.10 MB` parent / `24.33 MB` worker |
+| **1,000** (`6,707` ev, `21` rej.) | `v1.0.1` Seq (3-rep med.) | `979` | `354.32` | `2,763.03` | `18,929.1` | `0.179 / 0.436 / 0.817` | `29.69 MB` |
+| **10,000** (`69,524` ev, `186` rej.) | `v1.0.1` Seq (3-rep med.) | `9,814` | `6,926.22` | `1,416.93` | `10,037.8` | `0.290 / 1.071 / 2.114` | `32.36 MB` |
+| **10,000** (`69,524` ev, `186` rej.) | `v1.0.1` `ProcessPool(w=4, c=500)` | `9,814` | `2,362.35` | `4,154.33` | `29,430.0` | `0.289 / 1.112 / 1.574` | `34.48 MB` parent / `27.01 MB` worker |
+| **100,000** (`694,235` ev, `1,990` rej.) | `v1.0.1` `ProcessPool(w=4, c=500)` | `98,010` | `17,985.77` | `5,449.31` | `38,599.1` | `0.313 / 1.037 / 1.949` | `53.92 MB` parent / `27.18 MB` worker |
 | **1,000,000** *(Phase 3 historical stress, `6.95M` ev)* | `ProcessPool(w=4, c=1000)` | `979,868` | `342,574.12` | `2,860.31` | `20,286.8` | `0.572 / 2.085 / 4.525` | `200.37 MB` parent / `28.25 MB` worker |
 
-All Phase 5 `1k`/`10k`/`100k` runs matched the stored sequential canonical digests (`35dfcfbc...`, `63871e8b...`, `af4f9b9c...`).
+All `v1.0.1` `1k`/`10k`/`100k` runs matched the stored sequential canonical digests (`35dfcfbc...`, `63871e8b...`, `af4f9b9c...`).
 
 ---
 
@@ -58,15 +59,15 @@ All Phase 5 `1k`/`10k`/`100k` runs matched the stored sequential canonical diges
 
 | Requirement | Status | Evidence / Blocker |
 | :--- | :---: | :--- |
-| Core Engine & 12 Invariants (`INV-01`–`INV-12`) | **VERIFIED** | `84/84` tests passing (`91%` branch+stmt coverage), 10 Hypothesis properties, `72/72` eval (`0` crit. false-safe), `36` challenge (`0` crit. false-safe). |
+| Core Engine & 12 Invariants (`INV-01`–`INV-12`) | **VERIFIED** | `93/93` tests passing (`92%` branch+stmt coverage), 10 Hypothesis properties, `72/72` eval (`0` crit. false-safe), `36/36` challenge (`0` crit. false-safe). |
 | Clean-Checkout Single-Command Execution (`< 180s`) | **VERIFIED** | Clean temp copy without `.venv`/`out/` executed `python -m sentinel audit ...`, auto-created `out/`, exited `0` (`PASS=2 REVIEW=2 FAIL=3`). |
-| Pinned Dependencies (`requirements-dev.lock`) | **VERIFIED** | Zero runtime deps; 10 pinned dev/test deps in `pyproject.toml` & `requirements-dev.lock`. |
-| Performance Targets (`100k` scale, `p95 < 10 ms`) | **VERIFIED** | Phase 5 RC `100k` (`--stream-out`) in `22.24s` (`4,407.02 acc. calls/s`, `p95=1.263 ms`); Phase 3 historical `1M` stress in `342.57s` (`2,860.31 acc. calls/s`, `p95=2.085 ms`); comparable `4.73×` 10k speedup verified (`26,317.15 ms -> 5,560.83 ms`). |
-| Continuous Stream Auditing (`sentinel stream`) | **VERIFIED** | CLI & `IncrementalStreamAuditor` tested with LRU eviction, conflict updates, malformed quarantine, EOF/signal shutdown. |
-| Local UI Integration & Security (`Host`/`Origin`/XSS) | **VERIFIED** | All 6 `test_web_ui.py` live `127.0.0.1` HTTP tests pass. |
-| `SUBMISSION.md` (`< 800` words, 8 sections) | **VERIFIED** | `742` words (`< 800`), `8` sections; 5 candidate metadata placeholders remain for user to populate. |
+| Pinned Dependencies (`requirements-dev.lock`) | **VERIFIED** | Zero runtime deps; 10 pinned dev/test deps in `pyproject.toml` (`version = "1.0.1"`) & `requirements-dev.lock`. |
+| Performance Targets (`100k` scale, `p95 < 10 ms`) | **VERIFIED** | `v1.0.1` `100k` (`--stream-out`) in **`17.99s`** (`5,449.31` acc. calls/s, `p95=1.037 ms`); `10k` parallel `2.36s` (`4,154.33` acc. calls/s); Phase 3 historical `1M` stress in `342.57s` (`2,860.31` acc. calls/s, `p95=2.085 ms`); Phase 3 comparable `4.73×` 10k speedup verified. |
+| Continuous Stream Auditing (`sentinel stream`) | **VERIFIED** | CLI & `IncrementalStreamAuditor` tested with verdict reconciliation on `CONFLICT_UPDATE`, repeated conflicts, LRU eviction, malformed quarantine, and signal shutdown. |
+| Local UI Integration & Security (`Host`/`Origin`/XSS) | **VERIFIED** | All 6 `test_web_ui.py` live `127.0.0.1` HTTP tests + redaction tests pass. |
+| `SUBMISSION.md` (`< 800` words, 8 Yubi sections) | **VERIFIED** | Reorganized into exact 8 Yubi template sections (`< 800` words); candidate PII & AI engine placeholders await user confirmation. |
 | Repository Hygiene (no `.venv`, `out/`, secrets, broken links) | **VERIFIED** | `SECRET_HITS: []`, `BROKEN_MD_LINKS: []`, `.gitignore` excludes `.venv/`, `out/`, caches, `benchmarks/generated/`. |
-| Docker Clean Build & Digest Pinning | **BLOCKED** | `Dockerfile` updated to pinned `python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db`. Clean `docker build --no-cache -t sentinel:latest .` failed locally (`//./pipe/dockerDesktopLinuxEngine/_ping` returned HTTP 500; earlier `auth.docker.io` TLS proxy error). Build, `--network=none` run, and non-root container check remain unverified locally. |
+| Docker Clean Build & Digest Pinning | **BLOCKED** | `.dockerignore` added and `Dockerfile` pinned to `python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db`. Earlier manual build + offline execution completed in `13.007s` as non-root `sentinel` reproducing all 7 verdicts, whereas subsequent local `docker build` attempts failed (`//./pipe/dockerDesktopLinuxEngine/_ping` HTTP 500; prior `auth.docker.io` TLS proxy error). Updated `v1.0.1` snapshot remains unverified in local Docker. |
 | GitHub Actions CI Workflow | **NOT VERIFIED** | `.github/workflows/ci.yml` configured; not executed until pushed to GitHub. |
 | Live Browser Visual & Console Inspection | **BLOCKED** | Chrome remote debugging unavailable (`DevToolsActivePort` `ENOENT`); requires manual desktop/mobile check by candidate. |
 

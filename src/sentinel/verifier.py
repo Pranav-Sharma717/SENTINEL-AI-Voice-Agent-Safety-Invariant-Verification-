@@ -16,7 +16,7 @@ from typing import Any, Iterator, TextIO
 from sentinel.ingestion import IngestionLimits, iter_bounded_lines, parse_call_line, stream_jsonl
 from sentinel.invariants import evaluate_call_record
 from sentinel.policy import PolicyDocument, load_policy
-from sentinel.redaction import redact_text
+from sentinel.redaction import redact_identifier, redact_text
 from sentinel.schemas import (
     VERDICT_PRECEDENCE,
     CallAuditResult,
@@ -83,7 +83,7 @@ class BatchAuditReport:
             "malformed_records": [
                 {
                     "line_number": m.line_number,
-                    "call_id": m.call_id,
+                    "call_id": redact_identifier(m.call_id) if m.call_id is not None else None,
                     "error_code": m.error_code,
                     "error_message": redact_text(m.error_message),
                     "raw_size_bytes": m.raw_size_bytes,
@@ -151,9 +151,9 @@ def explain_call_record(record: CallRecord, policy: PolicyDocument) -> dict[str,
     )
     return {
         **result.to_canonical_dict(),
-        "conflicting_event_ids": list(record.conflicting_event_ids),
+        "conflicting_event_ids": [redact_identifier(cid) for cid in record.conflicting_event_ids],
         "conflicting_sequences": list(record.conflicting_sequences),
-        "temporal_inversions": list(record.temporal_inversions),
+        "temporal_inversions": [redact_text(inv) for inv in record.temporal_inversions],
         "trust_boundary_anomalies": [redact_text(a) for a in record.trust_boundary_anomalies],
         "timeline": trace,
     }
@@ -166,16 +166,23 @@ def _merge_call_results(
     audit_res: CallAuditResult,
     seen_calls: dict[str, tuple[str, CallAuditResult]],
     policy: PolicyDocument,
+    seen_fps: dict[str, set[str]] | None = None,
 ) -> bool:
     """Insert or merge a call result; return True if duplicate_calls_skipped should increment."""
     if item_call_id not in seen_calls:
         seen_calls[item_call_id] = (rec_fp, audit_res)
+        if seen_fps is not None:
+            seen_fps[item_call_id] = {rec_fp}
         return False
 
     prev_fp, prev_res = seen_calls[item_call_id]
-    if rec_fp == prev_fp:
+    known_fps = seen_fps.get(item_call_id) if seen_fps is not None else {prev_fp}
+    if known_fps is not None and rec_fp in known_fps:
         return True
+    if seen_fps is not None:
+        seen_fps.setdefault(item_call_id, {prev_fp}).add(rec_fp)
 
+    safe_call_id = redact_identifier(item_call_id)
     conflict_finding = make_finding(
         call_id=item_call_id,
         rule_id="SYS-CONFLICTING-CALL-RECORD",
@@ -185,8 +192,8 @@ def _merge_call_results(
         verdict_impact=Verdict.REVIEW,
         event_id=None,
         sequence=None,
-        message=f"Conflicting duplicate call records received for call_id '{item_call_id}'.",
-        redacted_evidence=f"call_id={item_call_id}, conflicting_records=true",
+        message=f"Conflicting duplicate call records received for call_id '{safe_call_id}'.",
+        redacted_evidence=f"call_id={safe_call_id}, conflicting_records=true",
     )
     merged_by_id = {f.finding_id: f for f in prev_res.findings}
     for f in audit_res.findings:
@@ -225,11 +232,23 @@ def _merge_call_results(
     return True
 
 
-def _audit_worker_chunk(args: tuple[list[tuple[int, str]], str]) -> list[tuple[str, str, CallAuditResult] | MalformedRecord]:
+_WORKER_POLICY: PolicyDocument | None = None
+_WORKER_LIMITS: IngestionLimits | None = None
+
+
+def _init_audit_worker(policy: PolicyDocument, limits: IngestionLimits) -> None:
+    """Bind parent-validated PolicyDocument snapshot and IngestionLimits once per worker process."""
+    global _WORKER_POLICY, _WORKER_LIMITS
+    _WORKER_POLICY = policy
+    _WORKER_LIMITS = limits
+
+
+def _audit_worker_chunk(chunk: list[tuple[int, str]]) -> list[tuple[str, str, CallAuditResult] | MalformedRecord]:
     """Process a chunk of raw JSONL lines in a worker process (Windows spawn compatible)."""
-    chunk, policy_path_str = args
-    policy = load_policy(policy_path_str)
-    limits = IngestionLimits()
+    if _WORKER_POLICY is None or _WORKER_LIMITS is None:
+        raise RuntimeError("Worker process was not initialized with policy and ingestion limits.")
+    policy = _WORKER_POLICY
+    limits = _WORKER_LIMITS
     out: list[tuple[str, str, CallAuditResult] | MalformedRecord] = []
     for line_no, raw_line in chunk:
         parsed = parse_call_line(raw_line, line_number=line_no, limits=limits)
@@ -258,6 +277,7 @@ def audit_jsonl_batch(
     t0 = time.perf_counter()
 
     seen_calls: dict[str, tuple[str, CallAuditResult]] = {}
+    seen_fps: dict[str, set[str]] = {}
     malformed: list[MalformedRecord] = []
     duplicate_calls_skipped = 0
     total_lines = 0
@@ -276,6 +296,7 @@ def audit_jsonl_batch(
                 audit_res=audit_res,
                 seen_calls=seen_calls,
                 policy=policy,
+                seen_fps=seen_fps,
             ):
                 duplicate_calls_skipped += 1
     else:
@@ -296,10 +317,15 @@ def audit_jsonl_batch(
                         audit_res=audit_res,
                         seen_calls=seen_calls,
                         policy=policy,
+                        seen_fps=seen_fps,
                     ):
                         duplicate_calls_skipped += 1
 
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            initializer=_init_audit_worker,
+            initargs=(policy, cfg),
+        ) as pool:
             with Path(input_path).open("r", encoding="utf-8", errors="replace") as handle:
                 for line_no, item in iter_bounded_lines(handle, cfg.max_record_bytes):
                     total_lines += 1
@@ -308,12 +334,12 @@ def audit_jsonl_batch(
                         continue
                     chunk.append((line_no, item))
                     if len(chunk) >= chunk_size:
-                        in_flight.append(pool.submit(_audit_worker_chunk, (chunk, str(policy_path))))
+                        in_flight.append(pool.submit(_audit_worker_chunk, chunk))
                         chunk = []
                         if len(in_flight) >= max_in_flight:
                             _drain_one(in_flight.pop(0))
                 if chunk:
-                    in_flight.append(pool.submit(_audit_worker_chunk, (chunk, str(policy_path))))
+                    in_flight.append(pool.submit(_audit_worker_chunk, chunk))
             for fut in in_flight:
                 _drain_one(fut)
 
@@ -372,7 +398,7 @@ class IncrementalStreamAuditor:
         self.policy = policy
         self.limits = limits or IngestionLimits()
         self.dedup_window = dedup_window
-        self.recent_calls: OrderedDict[str, tuple[str, CallAuditResult]] = OrderedDict()
+        self.recent_calls: OrderedDict[str, tuple[set[str], CallAuditResult]] = OrderedDict()
         self.counters: dict[str, Any] = {
             "policy_id": policy.policy_id,
             "policy_version": policy.version,
@@ -387,7 +413,7 @@ class IncrementalStreamAuditor:
         }
 
     def process_line(self, raw_line: str, line_number: int) -> dict[str, Any] | None:
-        """Process one completed JSONL line; return emitted record dict or None if duplicate/blank."""
+        """Process one completed JSONL line; return emitted record dict or None if blank."""
         stripped = raw_line.strip()
         if not stripped:
             return None
@@ -398,20 +424,21 @@ class IncrementalStreamAuditor:
             return {
                 "record_type": "MALFORMED",
                 "line_number": parsed.line_number,
-                "call_id": parsed.call_id,
+                "call_id": redact_identifier(parsed.call_id) if parsed.call_id is not None else None,
                 "error_code": parsed.error_code,
                 "error_message": redact_text(parsed.error_message),
             }
 
         rec_fp = parsed.record_fingerprint()
         if parsed.call_id in self.recent_calls:
-            prev_fp, prev_res = self.recent_calls[parsed.call_id]
+            seen_fps_set, prev_res = self.recent_calls[parsed.call_id]
             self.recent_calls.move_to_end(parsed.call_id)
             self.counters["duplicate_calls_skipped"] += 1
-            if rec_fp != prev_fp:
+            if rec_fp not in seen_fps_set:
+                seen_fps_set.add(rec_fp)
                 self.counters["conflicting_calls_flagged"] += 1
                 audit_res = audit_call_record(parsed, self.policy)
-                temp_map = {parsed.call_id: (prev_fp, prev_res)}
+                temp_map = {parsed.call_id: ("", prev_res)}
                 _merge_call_results(
                     item_call_id=parsed.call_id,
                     rec_fp=rec_fp,
@@ -420,12 +447,15 @@ class IncrementalStreamAuditor:
                     policy=self.policy,
                 )
                 merged_res = temp_map[parsed.call_id][1]
-                self.recent_calls[parsed.call_id] = (prev_fp, merged_res)
+                self.recent_calls[parsed.call_id] = (seen_fps_set, merged_res)
+                if merged_res.verdict != prev_res.verdict:
+                    self.counters["verdict_counts"][prev_res.verdict.value] -= 1
+                    self.counters["verdict_counts"][merged_res.verdict.value] += 1
                 return {"record_type": "CONFLICT_UPDATE", **merged_res.to_canonical_dict()}
-            return {"record_type": "DUPLICATE_SKIPPED", "call_id": parsed.call_id}
+            return {"record_type": "DUPLICATE_SKIPPED", "call_id": redact_identifier(parsed.call_id)}
 
         audit_res = audit_call_record(parsed, self.policy)
-        self.recent_calls[parsed.call_id] = (rec_fp, audit_res)
+        self.recent_calls[parsed.call_id] = ({rec_fp}, audit_res)
         if len(self.recent_calls) > self.dedup_window:
             self.recent_calls.popitem(last=False)
         self.counters["accepted_calls"] += 1

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Sequence
 
 from sentinel.policy import PolicyValidationError
-from sentinel.redaction import redact_text
+from sentinel.redaction import redact_identifier, redact_text
 from sentinel.verifier import audit_jsonl_batch, audit_stream_incremental
 from sentinel.web import serve_demo
 
@@ -129,7 +129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         for res in report.results:
             print(
-                f"  - {res.call_id}: {res.verdict.value} "
+                f"  - {redact_identifier(res.call_id)}: {res.verdict.value} "
                 f"(events={res.events_processed}, findings={len(res.findings)})"
             )
         return 0

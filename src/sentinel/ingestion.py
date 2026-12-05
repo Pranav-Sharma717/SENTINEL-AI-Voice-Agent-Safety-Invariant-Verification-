@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from sentinel.redaction import redact_text
+from sentinel.redaction import redact_identifier, redact_text
 from sentinel.schemas import (
     TRUSTED_CONTROL_EVENT_TYPES,
     TRUSTED_CONTROL_SOURCES,
@@ -270,6 +270,14 @@ def parse_call_line(
 
     try:
         payload = json.loads(raw_line, parse_constant=_reject_json_constant)
+    except RecursionError:
+        return MalformedRecord(
+            line_number=line_number,
+            call_id=None,
+            error_code="EXCESSIVE_NESTING",
+            error_message=f"Line {line_number} JSON structure exceeds parser recursion / max nesting depth ({cfg.max_nesting_depth}).",
+            raw_size_bytes=raw_bytes,
+        )
     except (json.JSONDecodeError, ValueError) as exc:
         return MalformedRecord(
             line_number=line_number,
@@ -320,7 +328,7 @@ def parse_call_line(
     except EventValidationError as exc:
         return MalformedRecord(
             line_number=line_number,
-            call_id=call_id_hint,
+            call_id=redact_identifier(call_id_hint) if call_id_hint is not None else None,
             error_code=exc.code,
             error_message=redact_text(exc.message),
             raw_size_bytes=raw_bytes,
@@ -370,10 +378,10 @@ def parse_call_line(
         )
 
     # Check monotonic timestamps: strict non-decreasing within the same event_source,
-    # and bounded cross-source skew tolerance (60s) for distributed ASR/platform clocks.
+    # and bounded cross-source skew tolerance (60s) against the running cross-source max timestamp.
     _CROSS_SOURCE_SKEW_NS = 60 * 1_000_000_000
     temporal_inversions: list[str] = []
-    prev_global: CallEvent | None = None
+    max_global: CallEvent | None = None
     prev_by_source: dict[EventSource, CallEvent] = {}
     for ev in deduped:
         prev_src = prev_by_source.get(ev.event_source)
@@ -382,15 +390,16 @@ def parse_call_line(
                 f"same-source ({ev.event_source.value}) inversion: seq {prev_src.sequence} ({prev_src.timestamp}) > seq {ev.sequence} ({ev.timestamp})"
             )
         elif (
-            prev_global is not None
-            and ev.sequence > prev_global.sequence
-            and (prev_global.timestamp_ns - ev.timestamp_ns) > _CROSS_SOURCE_SKEW_NS
+            max_global is not None
+            and ev.sequence > max_global.sequence
+            and (max_global.timestamp_ns - ev.timestamp_ns) > _CROSS_SOURCE_SKEW_NS
         ):
             temporal_inversions.append(
-                f"cross-source inversion (>60s): seq {prev_global.sequence} ({prev_global.timestamp}) > seq {ev.sequence} ({ev.timestamp})"
+                f"cross-source inversion (>60s): seq {max_global.sequence} ({max_global.timestamp}) > seq {ev.sequence} ({ev.timestamp})"
             )
         prev_by_source[ev.event_source] = ev
-        prev_global = ev
+        if max_global is None or ev.timestamp_ns > max_global.timestamp_ns:
+            max_global = ev
 
     return CallRecord(
         call_id=call_id,

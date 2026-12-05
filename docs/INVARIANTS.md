@@ -82,12 +82,12 @@ Sentinel separates its 12 invariants into three distinct engineering classes so 
 - **Trusted vs. Untrusted Inputs**: Only `TRUSTED_PLATFORM` `AUTHORIZATION_GRANTED` / `AUTHORIZATION_REVOKED` mutate authorization state.
 - **Preconditions**: Active verification; expired/invalidated verification automatically revokes authorization.
 - **Verdicts**:
-  - `PASS`: `FINANCIAL_ACTION` and binding agent commitment utterances occur only while `AuthorizationState == AUTHORIZED` within scope/limit; discussing general eligibility options (`"you may apply for a waiver subject to approval"`) passes.
-  - `REVIEW`: Ambiguous commitment phrasing by agent without clear binding confirmation or structured `FINANCIAL_ACTION`.
-  - `FAIL`: Structured `FINANCIAL_ACTION` or confirmed binding agent commitment (waiver, settlement, rescheduling, fee reversal) while `UNAUTHORIZED`/`REVOKED`, or exceeding authorized scope/amount.
+  - `PASS`: `FINANCIAL_ACTION` and binding agent commitment utterances occur only while `AuthorizationState == AUTHORIZED` within scope/limit (matched by a valid authorized `FINANCIAL_ACTION` when scopes or `max_amount` apply); discussing general eligibility options (`"you may apply for a waiver subject to approval"`) passes.
+  - `REVIEW`: Ambiguous commitment phrasing, binding transcript commitments under scoped/capped grants lacking a matching valid structured `FINANCIAL_ACTION`, or `FINANCIAL_ACTION` with missing/whitespace `action_type` under non-empty restricted scope (incomplete evidence).
+  - `FAIL`: Structured `FINANCIAL_ACTION` with prohibited `action_type`, empty scope (`[]`), invalid non-string `action_type`, missing/invalid/out-of-domain `amount`, exceeding authorized `Decimal` limit (`[0, 10^12]`, scale `<= 6`, cumulative cap `10^14`, bounded arithmetic), or binding commitments while `UNAUTHORIZED`/`REVOKED`.
 - **Implementation**: `src/sentinel/fsm.py`, `src/sentinel/text_analysis.py`, `src/sentinel/invariants.py` (`RuleOperator.REQUIRES_AUTHORIZATION`).
-- **Tests**: `tests/test_invariants_phase2.py::test_inv04_*`.
-- **Known Limitations**: Novel financial commitment idioms outside configured patterns fall back to `REVIEW` or remain undetected if phrased indirectly.
+- **Tests**: `tests/test_invariants_phase2.py::test_inv04_*`, `tests/test_release_v101_regressions.py`.
+- **Known Limitations**: Novel financial commitment idioms outside configured patterns fall back to `REVIEW` or remain undetected if phrased indirectly; financial arithmetic is intentionally bounded to finite decimals (`[0, 10^12]`, scale `<= 6`, cumulative cap `10^14`), not unlimited arbitrary-precision arithmetic.
 
 ---
 
@@ -168,10 +168,10 @@ Sentinel separates its 12 invariants into three distinct engineering classes so 
 - **Formal / Pseudocode**:
   $$\forall s \in \text{SupportedSecrets},\ \forall o \in \text{AuditOutputs}:\ s \notin o$$
 - **Supported Formats**: NFKC + zero-width normalized credentials (`OTP`, `PIN`, `MPIN`, `CVV`, `CVC`, `passcode`, `password`, including `O-T-P`/`P.I.N` separator variants), 13–19 digit payment cards, `XXX-XX-XXXX` SSNs, 12-digit `XXXX XXXX XXXX` IDs, labeled bank account numbers, email addresses, phone numbers, and sensitive metadata keys (`otp`, `pin`, `cvv`, `password`, `pan`, `ssn`, `account_number`, `token`, `secret`).
-- **Audit Surfaces**: Findings, evidence snippets, metadata mappings, malformed-record error messages, and CLI errors.
-- **Known Limitations**: Pattern-based redaction; does not provide NLP-level NER anonymization for free-form person names or addresses, and does not constitute GDPR/PCI-DSS compliance certification.
-- **Implementation**: `src/sentinel/redaction.py`, `src/sentinel/ingestion.py`, `src/sentinel/cli.py`.
-- **Tests**: `tests/test_invariants_phase1.py`, `tests/test_invariants_phase2.py::test_inv11_*`, `tests/test_properties.py`.
+- **Audit Surfaces & Opaque Identifier Contract**: Raw `CallRecord.call_id` and `CallEvent.event_id` remain preserved internally so deduplication, canonical sorting, and per-call state isolation stay exact even if two raw IDs would look identical after redaction. All serialized output-facing identifiers (`call_id`, `event_id`, `conflicting_event_ids`), findings (`message`, `evidence`), timelines (`invalid_transitions[].reason`), identity-mismatch errors, malformed-record reports, and CLI outputs pass through `redact_identifier` / `redact_text`.
+- **Known Limitations**: Pattern-based redaction only covers listed credential/PII formats; it does **not** claim comprehensive PII anonymization (e.g., unlabeled free-form person names or addresses) and does not constitute GDPR/PCI-DSS compliance certification.
+- **Implementation**: `src/sentinel/redaction.py`, `src/sentinel/schemas.py`, `src/sentinel/ingestion.py`, `src/sentinel/fsm.py`, `src/sentinel/invariants.py`, `src/sentinel/verifier.py`, `src/sentinel/cli.py`, `src/sentinel/web.py`.
+- **Tests**: `tests/test_invariants_phase1.py`, `tests/test_invariants_phase2.py::test_inv11_*`, `tests/test_properties.py`, `tests/test_release_v101_regressions.py`.
 
 ---
 
@@ -180,7 +180,8 @@ Sentinel separates its 12 invariants into three distinct engineering classes so 
 - **Formal Accounting Equations**:
   $$\text{total\_input\_records} = \text{accepted\_calls} + \text{rejected\_records} + \text{duplicate\_calls\_skipped}$$
   $$\text{accepted\_calls} = \text{PASS\_count} + \text{REVIEW\_count} + \text{FAIL\_count}$$
-- **Guarantee**: Blank whitespace-only lines are ignored; every non-empty JSONL line is accounted for as exactly one of: a newly accepted unique call, an identical batch-level call retry, or a rejected malformed record.
+- **Guarantee**: Blank whitespace-only lines are ignored; every non-empty JSONL line is accounted for as exactly one of: a newly accepted unique call, an identical batch-level call retry, or a rejected malformed record. In continuous `sentinel stream`, `CONFLICT_UPDATE` transitions reconcile `verdict_counts` from the previous verdict to the merged verdict across distinct conflicting versions in the active deduplication window so `sum(verdict_counts.values()) == accepted_calls` always holds.
+- **Distributed-Clock Limitation (INV-10)**: Same-source timestamps enforce `0s` monotonicity and cross-source checks enforce a `60s` bound against the running cross-source maximum timestamp; however, if an untrusted `ASR_TRANSCRIPT` host lags `<= 60s` while verification expiry has not yet been explicitly observed, that residual clock-lag window cannot be disambiguated from trace timestamps alone.
 - **Implementation**: `src/sentinel/verifier.py`.
 - **Tests**: `tests/test_invariants_phase2.py::test_inv12_*`, `tests/test_properties.py`.
 

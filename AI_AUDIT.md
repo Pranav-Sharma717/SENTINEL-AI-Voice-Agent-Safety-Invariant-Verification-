@@ -44,3 +44,47 @@ This log records **actual** defects or subtle flaws discovered in AI-generated c
 - **Regression Test**:
   `tests/test_invariants_phase2.py::test_inv05_conditional_do_not_pay_threat_not_suppressed_by_refusal_filter`.
 
+---
+
+### AIA-004 — 2026-12-05 — Missing/Empty `action_type` Bypassed Scoped Authorization & Empty Scope Fell Back to Unrestricted
+
+- **Component**: `src/sentinel/fsm.py` (`CallStateMachine.is_action_authorized`, `CallStateMachine._apply_trusted_event`)
+- **Flawed AI-Generated Logic**:
+  `is_action_authorized` checked `if action_type and snap.authorized_scopes is not None:`, skipping the scope check whenever `action_type` was `None` or empty `""`; additionally, `AUTHORIZATION_GRANTED` parsed `event.metadata.get("allowed_actions") or event.metadata.get("scope")`, allowing empty lists (`[]`) or malformed metadata to fall through to `authorized_scopes = None` (unrestricted).
+- **Diagnosis**:
+  Discovered during independent v1.0.1 review: restricted-scope authorizations could fail open on incomplete `FINANCIAL_ACTION` metadata or malformed grant metadata.
+- **Corrective Implementation**:
+  Refactored scope parsing into explicit `has_allowed` / `has_scope_key` checks (`[]` maps to empty `set()`, malformed/empty string/non-string items emit `InvalidTransition` without granting `AUTHORIZED`), required validated non-empty string `action_type` whenever `authorized_scopes is not None`, and distinguished incomplete missing/blank `action_type` (`REVIEW`) from confirmed out-of-scope/invalid-type violations (`FAIL`) in `invariants.py`.
+- **Regression Test**:
+  `tests/test_release_v101_regressions.py::test_p1a_scoped_authorization_enforcement_and_distinction`.
+
+---
+
+### AIA-005 — 2026-12-05 — Stream `CONFLICT_UPDATE` Omitted Verdict Counter Reconciliation & Re-Flagged Repeated Conflicting Versions
+
+- **Component**: `src/sentinel/verifier.py` (`IncrementalStreamAuditor.process_line`, `_merge_call_results`), `src/sentinel/web.py` (`_audit_lines_with_explanations`)
+- **Flawed AI-Generated Logic**:
+  `IncrementalStreamAuditor.process_line` emitted `CONFLICT_UPDATE` with an upgraded verdict (e.g., `PASS -> FAIL`) without updating `counters["verdict_counts"]`, and stored only a single `prev_fp` hash instead of the set of observed variant fingerprints per `call_id`.
+- **Diagnosis**:
+  Counter totals drifted from active stream verdicts on `CONFLICT_UPDATE`, and repeated arrival of a second conflicting variant (`[V1, V2, V2]`) re-merged `V2` / re-incremented `conflicting_calls_flagged` unlike `[V2, V2, V1]`.
+- **Corrective Implementation**:
+  Tracked observed distinct variant fingerprints per `call_id` (`seen_fps`) across batch, stream, and web explainers, and reconciled `verdict_counts` (`prev_verdict -= 1`, `merged_verdict += 1`) when `CONFLICT_UPDATE` alters a retained call's verdict.
+- **Regression Test**:
+  `tests/test_release_v101_regressions.py::test_p1c_stream_verdict_accounting_and_ui_consistency`, `tests/test_release_v101_regressions.py::test_p2_three_conflicting_versions_all_arrival_orders`.
+
+---
+
+### AIA-006 — 2026-12-05 — Pre-Validation `json.loads` `RecursionError`, Unpropagated Worker `IngestionLimits`, and Daisy-Chained Clock Skew
+
+- **Component**: `src/sentinel/ingestion.py` (`parse_call_line`), `src/sentinel/verifier.py` (`_audit_worker_chunk`, `audit_jsonl_batch`)
+- **Flawed AI-Generated Logic**:
+  1. `parse_call_line` called `json.loads` catching only `(json.JSONDecodeError, ValueError)`, so nesting `depth=3000` (inside `262 KB`) raised uncaught `RecursionError` before iterative `_check_nesting_depth()` ran.
+  2. `parse_call_line` compared `prev_global.timestamp_ns - ev.timestamp_ns` against the immediately preceding event, allowing consecutive `-55s` steps across distinct sources (`-110s` net) to evade `SYS-TEMPORAL-INVERSION`.
+  3. `_audit_worker_chunk` instantiated default `IngestionLimits()` and re-loaded `policy_path` from disk per chunk instead of receiving the parent's caller limits and `PolicyDocument` snapshot.
+- **Diagnosis**:
+  Small adversarial inputs triggered uncaught parser crashes, skewed-clock evasion, and sequential-vs-parallel parity divergence under custom `IngestionLimits`.
+- **Corrective Implementation**:
+  Caught `RecursionError` cleanly as `EXCESSIVE_NESTING`, compared cross-source skew against the running cross-source maximum timestamp `max_global`, and initialized parallel worker processes once with `(policy, cfg)` via `ProcessPoolExecutor(..., initializer=_init_audit_worker, initargs=(policy, cfg))`.
+- **Regression Test**:
+  `tests/test_release_v101_regressions.py::test_p2_deep_json_recursion_quarantined_cleanly`, `tests/test_release_v101_regressions.py::test_p2_ttl_boundary_and_cumulative_cross_source_skew`, `tests/test_release_v101_regressions.py::test_p1d_parallel_limits_and_policy_snapshot_propagation`.
+

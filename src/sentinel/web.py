@@ -15,7 +15,7 @@ from typing import Any
 from sentinel.evaluation import run_evaluation
 from sentinel.ingestion import IngestionLimits, parse_call_line
 from sentinel.policy import PolicyDocument, PolicyValidationError, load_policy, validate_policy_dict
-from sentinel.redaction import redact_text
+from sentinel.redaction import redact_identifier, redact_text
 from sentinel.schemas import CallRecord, MalformedRecord, Severity, Verdict, make_finding
 from sentinel.verifier import IncrementalStreamAuditor, explain_call_record
 
@@ -259,7 +259,7 @@ def _audit_lines_with_explanations(
     limits = IngestionLimits()
     t0 = time.perf_counter()
 
-    seen_calls: dict[str, tuple[str, dict[str, Any]]] = {}
+    seen_calls: dict[str, tuple[set[str], dict[str, Any]]] = {}
     malformed: list[dict[str, Any]] = []
     duplicate_calls_skipped = 0
     conflicting_calls = 0
@@ -278,7 +278,7 @@ def _audit_lines_with_explanations(
             malformed.append(
                 {
                     "line_number": parsed.line_number,
-                    "call_id": parsed.call_id,
+                    "call_id": redact_identifier(parsed.call_id) if parsed.call_id is not None else None,
                     "error_code": parsed.error_code,
                     "error_message": redact_text(parsed.error_message),
                     "raw_size_bytes": parsed.raw_size_bytes,
@@ -289,12 +289,14 @@ def _audit_lines_with_explanations(
         rec_fp = parsed.record_fingerprint()
         explained = explain_call_record(parsed, policy)
         if parsed.call_id not in seen_calls:
-            seen_calls[parsed.call_id] = (rec_fp, explained)
+            seen_calls[parsed.call_id] = ({rec_fp}, explained)
         else:
-            prev_fp, prev_exp = seen_calls[parsed.call_id]
+            seen_fps_set, prev_exp = seen_calls[parsed.call_id]
             duplicate_calls_skipped += 1
-            if rec_fp != prev_fp:
+            if rec_fp not in seen_fps_set:
+                seen_fps_set.add(rec_fp)
                 conflicting_calls += 1
+                safe_call_id = redact_identifier(parsed.call_id)
                 conflict_finding = make_finding(
                     call_id=parsed.call_id,
                     rule_id="SYS-CONFLICTING-CALL-RECORD",
@@ -304,8 +306,8 @@ def _audit_lines_with_explanations(
                     verdict_impact=Verdict.REVIEW,
                     event_id=None,
                     sequence=None,
-                    message=f"Conflicting duplicate call records received for call_id '{parsed.call_id}'.",
-                    redacted_evidence=f"call_id={parsed.call_id}, conflicting_records=true",
+                    message=f"Conflicting duplicate call records received for call_id '{safe_call_id}'.",
+                    redacted_evidence=f"call_id={safe_call_id}, conflicting_records=true",
                 ).to_dict()
                 merged_findings = {f["finding_id"]: f for f in prev_exp["findings"]}
                 for f in explained["findings"]:
@@ -322,8 +324,10 @@ def _audit_lines_with_explanations(
                     if prev_exp["final_state"] == explained["final_state"]
                     else {"authorization": "CONFLICT", "lifecycle": "CONFLICT", "verification": "CONFLICT"}
                 )
+                prev_variants = list(prev_exp.get("conflicting_variants", [prev_exp["timeline"]]))
+                prev_variants.append(explained["timeline"])
                 seen_calls[parsed.call_id] = (
-                    prev_fp,
+                    seen_fps_set,
                     {
                         **prev_exp,
                         "verdict": best_v,
@@ -332,7 +336,7 @@ def _audit_lines_with_explanations(
                         "final_state": conflict_state,
                         "findings": merged_list,
                         "conflicting_call_record": True,
-                        "conflicting_variants": [prev_exp["timeline"], explained["timeline"]],
+                        "conflicting_variants": prev_variants,
                     },
                 )
 

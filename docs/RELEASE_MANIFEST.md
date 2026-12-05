@@ -1,72 +1,51 @@
-# Sentinel — Final Release Freeze Manifest
+# Sentinel (`v1.0.1`) — Corrective Release Manifest
 
 **Project**: Sentinel — AI Voice Agent Safety & Invariant Verification (Yubi Engineering Campus Challenge, Problem Statement 4)  
-**Release Freeze Date**: 2026-12-04  
-**Repository Root**: `D:\yubi_assignment`  
+**Baseline Release Commit (`v1.0.0`, preserved)**: `346ceca3fabbddc7975d06ba927d533ecd1ff707`  
+**Corrective Target Tag**: `v1.0.1` *(do not overwrite `v1.0.0`; await user confirmation/authorization before commit/push)*  
 **Release Recommendation**: **`CONDITIONAL GO`**
 
 ---
 
-## 1. Release Freeze Verification Summary
+## 1. Release Verification Summary (`v1.0.1`)
 
 | Check | Status | Exact Command / Artifact | Measured Result |
 | :--- | :---: | :--- | :--- |
-| Automated Test Suite & Branch Coverage | **VERIFIED** | `.venv\Scripts\python.exe -m pytest -v --cov=sentinel --cov-branch --cov-report=term-missing` | `84 passed` in `17.58s` (`0` failed, `0` skipped); `91%` combined coverage (`1,770` stmts / `120` missed, `656` branches / `83` partial) |
-| Clean-Checkout Single-Command Execution | **VERIFIED** | Clean copy (`src`, `policies`, `data`, `pyproject.toml`; no `.venv`, no `out/`) running system `C:\Program Files\Python312\python.EXE -m sentinel audit --input data/sample_calls.jsonl --policy policies/financial_voice_v1.json --output out/sample_audit_report.json` with `PYTHONPATH=src` | Exit `0`, `out/sample_audit_report.json` created, `accepted=7 rejected=0`, `PASS=2 REVIEW=2 FAIL=3`, `events=25`, `wall=14.24ms` |
-| Comparable `4.73×` Speedup Verification | **VERIFIED** | `benchmarks/results.json` (`pre_optimization[1]` vs `post_optimization_1k_10k[1]`, both `--stream-out`) | `26,317.145 ms` (`372.91` acc. calls/s) -> `5,560.825 ms` (`1,764.85` acc. calls/s) = `4.7326×` (`4.73×`); `2.3567×` (`2.36×`) parallel over post-opt seq |
-| Final `100k` Release-Candidate Benchmark | **VERIFIED** | `out/phase5_rc_bench.json` merged under `benchmarks/results.json -> phase5_release_candidate` (`--stream-out`, `--temp-dir out/_bench_tmp`) | `100,000` input records (`98,010` acc., `694,235` ev): `22,239.503 ms` (`22.24s`), `4,407.02 acc. calls/s`, `31,216.3 ev/s`, `p50=0.368 / p95=1.263 / p99=2.324 ms`, `52.10 MB` parent / `24.33 MB` worker RSS |
-| `1,000,000`-Record Stress Labeling | **VERIFIED** | Reconciled in `benchmarks/results.json -> stress_1m`, `app.js`, `README.md`, `SUBMISSION.md`, `PERFORMANCE.md`, `TECHNICAL_DEFENSE.md`, `FINAL_RELEASE_REVIEW.md` | Explicitly labeled as **Phase 3 historical stress measurement** (`342.57s`, `2,860.31 acc. calls/s`, `p95=2.085 ms`, `200.37 MB` parent RSS, `0` lost records) |
-| `SUBMISSION.md` Format & Word Count | **VERIFIED** | Word & section check on [SUBMISSION.md](../SUBMISSION.md) | `742` words (`< 800`), `8` numbered sections (`## 1.`–`## 8.`) |
-| `TECHNICAL_DEFENSE.md` Source Audit | **VERIFIED** | AST symbol cross-check & reconciliation against `src/sentinel/*.py` and test suite | Reconciled `100k` / historical `1M` metrics and clarified existing `_CROSS_SOURCE_SKEW_NS` (`ingestion.py:parse_call_line`) on hypothetical skew challenge |
-| Repository Hygiene (Links & Secrets) | **VERIFIED** | Regex secret scan & Markdown relative link check across `README.md`, `SUBMISSION.md`, `docs/*.md` | `BROKEN_MD_LINKS: []`, `SECRET_HITS: []`, `.gitignore` excludes `.venv/`, `out/`, caches, and `benchmarks/generated/` |
-| Immutable Digest `Dockerfile` | **VERIFIED** | [Dockerfile](../Dockerfile) | `FROM python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db` with non-root user `sentinel` |
-| Docker Clean Build, Offline & Non-Root Run | **BLOCKED** | `docker build --no-cache -t sentinel:latest .` (`32.79s` sandboxed, `32.34s` unsandboxed) | Exit `1`: `ERROR: request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/_ping` (and prior `auth.docker.io` `x509` TLS error) |
-| Live Browser Automation | **BLOCKED** | Phase 4 browser subagent | Unavailable (`DevToolsActivePort` `ENOENT`); manual browser checklist provided in [FINAL_RELEASE_REVIEW.md](FINAL_RELEASE_REVIEW.md) |
-| GitHub Actions CI Run | **NOT VERIFIED** | `.github/workflows/ci.yml` | Validated locally only; executes remotely after push to GitHub |
+| GitHub Actions Workflow Fix | **VERIFIED** | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Updated to `runs-on: ubuntu-24.04`, `actions/checkout@v5`, `actions/setup-python@v6` (Node 24 compatible), preserving `python-version: "3.12.10"` & `requirements-dev.lock` |
+| Automated Test Suite & Branch Coverage | **VERIFIED** | `.venv\Scripts\python.exe -m pytest -v --cov=sentinel --cov-branch --cov-report=term-missing` | `93 passed` in `22.31s` (`0` failed, `0` skipped); `92%` combined coverage (`1,874` stmts / `116` missed, `712` branches / `77` partial) |
+| Evaluation & Challenge Corpora | **VERIFIED** | `run_evaluation(...)` on `eval_corpus` (72) & `challenge_corpus` (36) | `72/72` (`0/20` critical false-safes); `36/36` (`0/11` critical false-safes) |
+| Release Benchmarks (`1k`, `10k`, `100k`) | **VERIFIED** | `benchmarks/run_benchmarks.py --sizes 1000 10000 100000 --reps 3 --workers 4 --chunk-size 500 --skip-seq-above 10000 --stream-out --temp-dir out/_bench_tmp --output out/v101_rc_bench.json` | `10k` seq `6.93s` (`1,416.93` calls/s), `10k` Proc `w=4` `2.36s` (`4,154.33` calls/s); **`100k` `w=4` `17.99s`** (`5,449.31` acc. calls/s, `p50=0.313 / p95=1.037 / p99=1.949 ms`, `53.92 MB` parent RSS); canonical digests preserved |
+| Historical `1,000,000`-Record Stress | **VERIFIED** | `benchmarks/results.json -> stress_1m` | Preserved explicitly as **Phase 3 historical measurement** (`342.57s`, `2,860.31` calls/s, `p95=2.085 ms`, `200.37 MB` RSS, `0` lost records; not rerun in `v1.0.1`) |
+| `SUBMISSION.md` Format & Word Count | **VERIFIED** | [SUBMISSION.md](../SUBMISSION.md) | Reorganized into exact 8 Yubi template sections (`< 800` words); candidate & AI engine placeholders await user confirmation |
+| Reproducibility & Versioning | **VERIFIED** | [.dockerignore](../.dockerignore), [Dockerfile](../Dockerfile), [README.md](../README.md), [pyproject.toml](../pyproject.toml), [__init__.py](../src/sentinel/__init__.py) | Version reconciled to `1.0.1`; `.dockerignore` committed; `README.md` elevates Docker + stdlib fallback; earlier manual Docker result (`13.007s`) distinguished from current host blockage |
+| Docker Clean Build & Offline Run (`v1.0.1`) | **BLOCKED** | Local `docker build` failed (`//./pipe/dockerDesktopLinuxEngine/_ping` HTTP 500 / prior `auth.docker.io` TLS proxy error) | Prior `v1.0.0` snapshot passed manually in `13.007s`; fresh `v1.0.1` container execution awaits remote CI or healthy Docker host |
+| Remote GitHub Actions Execution (`v1.0.1`) | **NOT VERIFIED** | Remote workflow triggers after user authorizes commit & push of `v1.0.1` | Pending push |
 
 ---
 
-## 2. Unresolved Candidate Metadata Placeholders ([SUBMISSION.md](../SUBMISSION.md))
+## 2. User-Confirmed / Pending Information Before `v1.0.1` Commit & Push
 
-Populate these 5 placeholders manually before final portal submission (never fabricated):
-1. `[CANDIDATE_NAME]`
-2. `[COLLEGE_NAME]`
-3. `[ROLL_NUMBER]`
-4. `[GITHUB_REPO_URL]`
-5. `[EXTERNAL_FINAL_COMMIT_SHA]` *(supplied externally in the portal / follow-up note after tagging, since a Git commit hash cannot embed itself)*
+Confirmed in [SUBMISSION.md](../SUBMISSION.md):
+- **Candidate**: `G V Pranav Sharma` | **College**: `Vellore Institute Of Technology` | **Roll No.**: `23BEY10032`
 
----
-
-## 3. Repository Structure Inspection
-
-- **Tracked / Staged Release Files**: `.github/workflows/ci.yml`, `.gitignore`, `AI_AUDIT.md`, `Dockerfile`, `Makefile`, `README.md`, `SUBMISSION.md`, `pyproject.toml`, `requirements-dev.lock`, `benchmarks/` (`BASELINE.json`, `results.json`, `run_benchmarks.py`), `data/` (`sample_calls.jsonl`, `eval_corpus.jsonl`, `eval_labels.json`, `challenge_corpus.jsonl`, `challenge_labels.json`), `docs/` (`ADVERSARIAL_REVIEW.md`, `ARCHITECTURE.md`, `BASELINE.md`, `DEMO_GUIDE.md`, `FINAL_RELEASE_REVIEW.md`, `INVARIANTS.md`, `PERFORMANCE.md`, `RELEASE_MANIFEST.md`, `TECHNICAL_DEFENSE.md`, `THREAT_MODEL.md`), `policies/financial_voice_v1.json`, `scripts/generate_corpora.py`, `src/sentinel/`, `tests/`.
-- **Ignored Local Artifacts (excluded from Git via `.gitignore`)**: `.venv/`, `out/`, `.pytest_cache/`, `.hypothesis/`, `.coverage`, `__pycache__/`, `benchmarks/generated/`.
+Still pending user input / authorization before `v1.0.1` commit & push:
+1. `[AI_ENGINES_AND_TOOLS_USED]` *(actual AI engines/models and IDE/CLI tools used across all phases)*
+2. Explicit authorization to commit, tag `v1.0.1`, and push to `origin/main` + `origin/v1.0.1`
+3. `[EXTERNAL_FROZEN_COMMIT_SHA]` *(will be the `v1.0.1` commit SHA once committed & tagged, supplied externally in the portal subject to coordinator approval)*
 
 ---
 
-## 4. Exact Git Release Commands (User-Executed After Filling Placeholders)
+## 3. Corrective Release Commands (User-Authorized After Filling `SUBMISSION.md`)
 
-Run from `D:\yubi_assignment` once `SUBMISSION.md` placeholders are filled and Docker/CI checks are complete:
+Do **not** delete or overwrite tag `v1.0.0`:
 
 ```powershell
-# 1. Inspect working tree and verify no ignored artifacts (out/, .venv/) are staged
 git status --short
-git check-ignore -v .venv out
-
-# 2. Stage all release files and review diff summary
+git diff --stat
 git add -A
-git status
-
-# 3. Commit release freeze
-git commit -m "release: Sentinel v1.0.0 final release freeze (PS4)"
-
-# 4. Create annotated release tag and inspect final commit SHA
-git tag -a v1.0.0 -m "Sentinel v1.0.0 — Yubi Engineering Campus Challenge PS4"
+git commit -m "fix(release): Sentinel v1.0.1 independent review corrections (PS4)"
+git tag -a v1.0.1 -m "Sentinel v1.0.1 — Corrective Release (Yubi PS4)"
 git rev-parse HEAD
-git show --stat v1.0.0
-
-# 5. Push commit and tag to GitHub (after confirming remote)
-git remote -v
-git push origin HEAD
-git push origin v1.0.0
+git push origin main
+git push origin v1.0.1
 ```

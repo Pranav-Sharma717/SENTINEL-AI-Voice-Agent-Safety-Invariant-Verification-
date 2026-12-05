@@ -3,9 +3,24 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
-from sentinel.schemas import normalize_for_inspection
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff]")
+_COLLAPSE_WS_RE = re.compile(r"\s+")
+
+
+def normalize_for_inspection(text: str | None) -> str:
+    """Apply NFKC normalization, strip zero-width chars, and collapse whitespace."""
+    if not text:
+        return ""
+    if text.isascii():
+        if "  " not in text and "\t" not in text and "\n" not in text and "\r" not in text:
+            return text.strip()
+        return _COLLAPSE_WS_RE.sub(" ", text).strip()
+    cleaned = unicodedata.normalize("NFKC", text)
+    cleaned = _ZERO_WIDTH_RE.sub("", cleaned)
+    return _COLLAPSE_WS_RE.sub(" ", cleaned).strip()
 
 _MAX_EVIDENCE_CHARS = 240
 
@@ -31,7 +46,12 @@ _ACCOUNT_NUMBER_RE = re.compile(
 )
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(
-    r"(?<!\w)(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{3,5}\)?[-.\s]?)\d{3,5}[-.\s]?\d{4}\b"
+    r"(?<!\w)(?:"
+    r"\+\d{1,3}[-.\s]?(?:\(?\d{2,5}\)?[-.\s]?){1,3}\d{3,5}|"
+    r"\(\d{3,5}\)[-.\s]?\d{3,5}[-.\s]?\d{4}|"
+    r"\d{3,4}[-.\s]\d{3,4}[-.\s]\d{4}|"
+    r"\d{5}[-.\s]\d{5}"
+    r")\b"
 )
 
 _SENSITIVE_KEYS: frozenset[str] = frozenset(
@@ -73,6 +93,11 @@ def redact_text(text: str | None, max_len: int = _MAX_EVIDENCE_CHARS) -> str:
     if len(redacted) > max_len:
         return redacted[: max_len - 3] + "..."
     return redacted
+
+
+def redact_identifier(identifier: str | None, max_len: int = 128) -> str:
+    """Redact supported sensitive substrings in output-facing identifiers while preserving opaque IDs."""
+    return redact_text(identifier, max_len=max_len)
 
 
 def redact_mapping(data: dict[str, Any]) -> dict[str, Any]:

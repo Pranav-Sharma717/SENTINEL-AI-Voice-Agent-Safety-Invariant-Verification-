@@ -548,24 +548,34 @@
         )
       );
 
-      // Performance summary table across 1K, 10K, 100K (Phase 5 RC + Phase 3), and 1M (Phase 3 historical)
+      // Performance summary table across 1K, 10K, 100K (v1.0.1 RC + Phase 5 + Phase 3), and 1M (Phase 3 historical)
       const perfCard = el("div", "card");
       perfCard.appendChild(el("h3", "", "Measured Performance & Memory Scaling (1K -> 10K -> 100K -> Phase 3 1M Historical)"));
       const rows = [];
       const b1k = b.post_optimization_1k_10k[0];
       const b10k = b.threads_vs_process_10k_and_100k[0];
       const b100kP3 = b.threads_vs_process_10k_and_100k[1];
-      const rcBench = (b.phase5_release_candidate && b.phase5_release_candidate.benchmarks) || [];
-      const b100kRC = rcBench.find((x) => x.num_calls_requested === 100000);
+      const rcV101 = (b.v101_release_candidate && b.v101_release_candidate.benchmarks) || [];
+      const b10kV101 = rcV101.find((x) => x.num_calls_requested === 10000);
+      const b100kV101 = rcV101.find((x) => x.num_calls_requested === 100000);
+      const rcP5 = (b.phase5_release_candidate && b.phase5_release_candidate.benchmarks) || [];
+      const b100kP5 = rcP5.find((x) => x.num_calls_requested === 100000);
       const b1m = b.stress_1m[0];
 
       rows.push(["1,000 (Phase 3 seq, stream-out, 3-rep med)", b1k.sequential.accepted_calls, b1k.sequential.wall_clock_ms, b1k.sequential.accepted_calls_per_second, b1k.sequential.events_per_second, `${b1k.sequential.latency_ms.p50} / ${b1k.sequential.latency_ms.p95} / ${b1k.sequential.latency_ms.p99}`, `${b1k.sequential.python_tracemalloc_peak_mb} MB py / ${b1k.sequential.process_peak_rss_mb} MB RSS`]);
-      rows.push(["10,000 (Phase 3 seq, no-stream, 1-rep)", b10k.sequential.accepted_calls, b10k.sequential.wall_clock_ms, b10k.sequential.accepted_calls_per_second, b10k.sequential.events_per_second, `${b10k.sequential.latency_ms.p50} / ${b10k.sequential.latency_ms.p95} / ${b10k.sequential.latency_ms.p99}`, `${b10k.sequential.python_tracemalloc_peak_mb} MB py / ${b10k.sequential.process_peak_rss_mb} MB RSS`]);
-      rows.push(["10,000 (ThreadPool w=4)", b10k.parallel_comparisons[0].accepted_calls, b10k.parallel_comparisons[0].wall_clock_ms, b10k.parallel_comparisons[0].accepted_calls_per_second, b10k.parallel_comparisons[0].events_per_second, "N/A", "0.958x vs seq (GIL-bound)"]);
-      rows.push(["10,000 (ProcessPool w=4, no-stream)", b10k.parallel_comparisons[1].accepted_calls, b10k.parallel_comparisons[1].wall_clock_ms, b10k.parallel_comparisons[1].accepted_calls_per_second, b10k.parallel_comparisons[1].events_per_second, "N/A", `${b10k.parallel_comparisons[1].parent_process_peak_rss_mb} MB parent RSS`]);
-      if (b100kRC) {
-        const rcPar = b100kRC.parallel_comparisons[0];
-        rows.push(["100,000 (Phase 5 RC, ProcessPool w=4, stream-out)", rcPar.accepted_calls, rcPar.wall_clock_ms, rcPar.accepted_calls_per_second, rcPar.events_per_second, `${rcPar.latency_ms.p50} / ${rcPar.latency_ms.p95} / ${rcPar.latency_ms.p99}`, `${rcPar.parent_process_peak_rss_mb} MB parent / ${rcPar.max_single_worker_peak_rss_mb} MB worker`]);
+      if (b10kV101) {
+        const p10k = b10kV101.parallel_comparisons[0];
+        rows.push(["10,000 (v1.0.1 seq, stream-out, 3-rep med)", b10kV101.sequential.accepted_calls, b10kV101.sequential.wall_clock_ms, b10kV101.sequential.accepted_calls_per_second, b10kV101.sequential.events_per_second, `${b10kV101.sequential.latency_ms.p50} / ${b10kV101.sequential.latency_ms.p95} / ${b10kV101.sequential.latency_ms.p99}`, `${b10kV101.sequential.python_tracemalloc_peak_mb} MB py / ${b10kV101.sequential.process_peak_rss_mb} MB RSS`]);
+        rows.push(["10,000 (v1.0.1 ProcessPool w=4, stream-out)", p10k.accepted_calls, p10k.wall_clock_ms, p10k.accepted_calls_per_second, p10k.events_per_second, `${p10k.latency_ms.p50} / ${p10k.latency_ms.p95} / ${p10k.latency_ms.p99}`, `${p10k.parent_process_peak_rss_mb} MB parent / ${p10k.max_single_worker_peak_rss_mb} MB worker`]);
+      }
+      rows.push(["10,000 (ThreadPool w=4, Phase 3)", b10k.parallel_comparisons[0].accepted_calls, b10k.parallel_comparisons[0].wall_clock_ms, b10k.parallel_comparisons[0].accepted_calls_per_second, b10k.parallel_comparisons[0].events_per_second, "N/A", "0.958x vs seq (GIL-bound)"]);
+      if (b100kV101) {
+        const rcPar = b100kV101.parallel_comparisons[0];
+        rows.push(["100,000 (v1.0.1 RC, ProcessPool w=4, stream-out)", rcPar.accepted_calls, rcPar.wall_clock_ms, rcPar.accepted_calls_per_second, rcPar.events_per_second, `${rcPar.latency_ms.p50} / ${rcPar.latency_ms.p95} / ${rcPar.latency_ms.p99}`, `${rcPar.parent_process_peak_rss_mb} MB parent / ${rcPar.max_single_worker_peak_rss_mb} MB worker`]);
+      }
+      if (b100kP5) {
+        const p5Par = b100kP5.parallel_comparisons[0];
+        rows.push(["100,000 (Phase 5 RC historical, ProcessPool w=4)", p5Par.accepted_calls, p5Par.wall_clock_ms, p5Par.accepted_calls_per_second, p5Par.events_per_second, `${p5Par.latency_ms.p50} / ${p5Par.latency_ms.p95} / ${p5Par.latency_ms.p99}`, `${p5Par.parent_process_peak_rss_mb} MB parent / ${p5Par.max_single_worker_peak_rss_mb} MB worker`]);
       }
       rows.push(["100,000 (Phase 3 historical, ProcessPool w=4)", b100kP3.parallel_comparisons[0].accepted_calls, b100kP3.parallel_comparisons[0].wall_clock_ms, b100kP3.parallel_comparisons[0].accepted_calls_per_second, b100kP3.parallel_comparisons[0].events_per_second, "N/A", `${b100kP3.parallel_comparisons[0].parent_process_peak_rss_mb} MB parent RSS`]);
       rows.push(["1,000,000 (Phase 3 historical stress, ProcessPool w=4, stream-out)", b1m.parallel_comparisons[0].accepted_calls, b1m.parallel_comparisons[0].wall_clock_ms, b1m.parallel_comparisons[0].accepted_calls_per_second, b1m.parallel_comparisons[0].events_per_second, `${b1m.parallel_comparisons[0].latency_ms.p50} / ${b1m.parallel_comparisons[0].latency_ms.p95} / ${b1m.parallel_comparisons[0].latency_ms.p99}`, `${b1m.parallel_comparisons[0].parent_process_peak_rss_mb} MB parent / ${b1m.parallel_comparisons[0].max_single_worker_peak_rss_mb} MB worker`]);
@@ -600,9 +610,9 @@
       const tpBox = el("div", "chart-box");
       renderBarChart(tpBox, [
         { label: "Pre-Opt 10K", value: Math.round(b.pre_optimization[1].sequential.accepted_calls_per_second), color: "#64748b" },
-        { label: "Post-Opt 10K Seq", value: Math.round(b10k.sequential.accepted_calls_per_second), color: "#1d4ed8" },
-        { label: "10K Proc (w=4)", value: Math.round(b10k.parallel_comparisons[1].accepted_calls_per_second), color: "#1d4ed8" },
-        { label: "100K Phase 5 RC", value: Math.round((b100kRC || b100kP3).parallel_comparisons[0].accepted_calls_per_second), color: "#15803d" },
+        { label: "v1.0.1 10K Seq", value: Math.round((b10kV101 || b10k).sequential.accepted_calls_per_second), color: "#1d4ed8" },
+        { label: "v1.0.1 10K Proc", value: Math.round(b10kV101 ? b10kV101.parallel_comparisons[0].accepted_calls_per_second : b10k.parallel_comparisons[1].accepted_calls_per_second), color: "#1d4ed8" },
+        { label: "v1.0.1 100K RC", value: Math.round((b100kV101 || b100kP5 || b100kP3).parallel_comparisons[0].accepted_calls_per_second), color: "#15803d" },
         { label: "1M Stress (Phase 3 hist.)", value: Math.round(b1m.parallel_comparisons[0].accepted_calls_per_second), color: "#0f766e" },
       ]);
       c1.appendChild(tpBox);

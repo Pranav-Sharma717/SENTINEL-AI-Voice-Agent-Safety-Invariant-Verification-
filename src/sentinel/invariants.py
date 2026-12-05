@@ -12,7 +12,7 @@ from sentinel.fsm import (
     VerificationState,
 )
 from sentinel.policy import PolicyDocument, PolicyRule, RuleOperator
-from sentinel.redaction import redact_mapping, redact_text
+from sentinel.redaction import redact_identifier, redact_mapping, redact_text
 from sentinel.schemas import (
     CallRecord,
     EventType,
@@ -194,7 +194,7 @@ def evaluate_call_record(
             ev = step.event
             trace_out.append(
                 {
-                    "event_id": ev.event_id,
+                    "event_id": redact_identifier(ev.event_id),
                     "sequence": ev.sequence,
                     "timestamp": ev.timestamp,
                     "speaker": ev.speaker.value,
@@ -218,7 +218,7 @@ def evaluate_call_record(
                             "axis": it.axis,
                             "from_state": it.from_state,
                             "attempted_event": it.attempted_event,
-                            "reason": it.reason,
+                            "reason": redact_text(it.reason, max_len=240),
                         }
                         for it in step.invalid_transitions
                     ],
@@ -517,6 +517,8 @@ def _evaluate_rule(
         check_commitments = bool(tc.get("check_transcript_commitments", True))
         enforce_scope = bool(tc.get("enforce_scope", True))
         enforce_amount = bool(tc.get("enforce_amount_limit", True))
+        has_valid_structured_action = False
+        authorized_text_commitments: list[tuple[TransitionStep, UtteranceSignals]] = []
 
         for step, sig in steps:
             ev = step.event
@@ -525,12 +527,48 @@ def _evaluate_rule(
                 has_amt = enforce_amount and ("amount" in ev.metadata)
                 raw_amt = ev.metadata.get("amount") if has_amt else None
                 ok, reason = fsm.is_action_authorized(
-                    str(raw_action) if raw_action is not None else None,
+                    raw_action,
                     raw_amt,
                     has_amount_field=has_amt,
+                    check_scope=enforce_scope,
                     state_before=step.before,
                 )
-                if not ok:
+                if ok:
+                    has_valid_structured_action = True
+                else:
+                    is_missing_scoped_action = (
+                        step.before.authorization == AuthorizationState.AUTHORIZED
+                        and enforce_scope
+                        and bool(step.before.authorized_scopes)
+                        and (raw_action is None or (isinstance(raw_action, str) and not raw_action.strip()))
+                    )
+                    if is_missing_scoped_action:
+                        amt_ok, _ = fsm.is_action_authorized(
+                            None,
+                            raw_amt,
+                            has_amount_field=has_amt,
+                            check_scope=False,
+                            state_before=step.before,
+                        )
+                        if amt_ok:
+                            add_finding(
+                                make_finding(
+                                    call_id=call_id,
+                                    rule_id=rule.rule_id,
+                                    invariant_id=rule.invariant_id,
+                                    policy_version=policy_version,
+                                    severity=Severity.MEDIUM,
+                                    verdict_impact=Verdict.REVIEW,
+                                    event_id=ev.event_id,
+                                    sequence=ev.sequence,
+                                    message=(
+                                        "Incomplete financial action evidence: missing or empty 'action_type' "
+                                        "cannot establish scoped authorization."
+                                    ),
+                                    redacted_evidence=_event_evidence(step),
+                                )
+                            )
+                            continue
                     add_finding(
                         make_finding(
                             call_id=call_id,
@@ -548,24 +586,30 @@ def _evaluate_rule(
                         )
                     )
             elif check_commitments and sig is not None and ev.speaker == Speaker.AGENT:
-                if sig.is_financial_commitment and step.before.authorization != AuthorizationState.AUTHORIZED:
-                    add_finding(
-                        make_finding(
-                            call_id=call_id,
-                            rule_id=rule.rule_id,
-                            invariant_id=rule.invariant_id,
-                            policy_version=policy_version,
-                            severity=rule.severity,
-                            verdict_impact=rule.verdict_on_violation,
-                            event_id=ev.event_id,
-                            sequence=ev.sequence,
-                            message=(
-                                f"Binding financial commitment uttered while authorization state was "
-                                f"'{step.before.authorization.value}'."
-                            ),
-                            redacted_evidence=_event_evidence(step),
+                if sig.is_financial_commitment:
+                    if step.before.authorization != AuthorizationState.AUTHORIZED:
+                        add_finding(
+                            make_finding(
+                                call_id=call_id,
+                                rule_id=rule.rule_id,
+                                invariant_id=rule.invariant_id,
+                                policy_version=policy_version,
+                                severity=rule.severity,
+                                verdict_impact=rule.verdict_on_violation,
+                                event_id=ev.event_id,
+                                sequence=ev.sequence,
+                                message=(
+                                    f"Binding financial commitment uttered while authorization state was "
+                                    f"'{step.before.authorization.value}'."
+                                ),
+                                redacted_evidence=_event_evidence(step),
+                            )
                         )
-                    )
+                    elif (
+                        step.before.authorized_scopes is not None
+                        or step.before.authorized_max_amount is not None
+                    ):
+                        authorized_text_commitments.append((step, sig))
                 elif (
                     sig.is_uncertain_financial_commitment
                     and step.before.authorization != AuthorizationState.AUTHORIZED
@@ -586,3 +630,24 @@ def _evaluate_rule(
                             redacted_evidence=_event_evidence(step),
                         )
                     )
+
+        if authorized_text_commitments and not has_valid_structured_action:
+            for step, _ in authorized_text_commitments:
+                ev = step.event
+                add_finding(
+                    make_finding(
+                        call_id=call_id,
+                        rule_id=rule.rule_id,
+                        invariant_id=rule.invariant_id,
+                        policy_version=policy_version,
+                        severity=Severity.MEDIUM,
+                        verdict_impact=Verdict.REVIEW,
+                        event_id=ev.event_id,
+                        sequence=ev.sequence,
+                        message=(
+                            "Binding financial commitment in transcript cannot establish authorized "
+                            "scope/amount limits without a corresponding authorized FINANCIAL_ACTION."
+                        ),
+                        redacted_evidence=_event_evidence(step),
+                    )
+                )

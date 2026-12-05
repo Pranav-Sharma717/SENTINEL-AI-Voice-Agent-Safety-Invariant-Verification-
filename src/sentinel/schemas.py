@@ -4,27 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-import unicodedata
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff]")
-_COLLAPSE_WS_RE = re.compile(r"\s+")
-
-
-def normalize_for_inspection(text: str | None) -> str:
-    """Apply NFKC normalization, strip zero-width chars, and collapse whitespace."""
-    if not text:
-        return ""
-    if text.isascii():
-        if "  " not in text and "\t" not in text and "\n" not in text and "\r" not in text:
-            return text.strip()
-        return _COLLAPSE_WS_RE.sub(" ", text).strip()
-    cleaned = unicodedata.normalize("NFKC", text)
-    cleaned = _ZERO_WIDTH_RE.sub("", cleaned)
-    return _COLLAPSE_WS_RE.sub(" ", cleaned).strip()
+from sentinel.redaction import normalize_for_inspection, redact_identifier, redact_text
 
 
 class Speaker(str, Enum):
@@ -239,10 +223,10 @@ class Finding:
             "policy_version": self.policy_version,
             "severity": self.severity.value,
             "verdict_impact": self.verdict_impact.value,
-            "event_id": self.event_id,
+            "event_id": redact_identifier(self.event_id) if self.event_id is not None else None,
             "sequence": self.sequence,
-            "message": self.message,
-            "evidence": self.evidence,
+            "message": redact_text(self.message, max_len=400),
+            "evidence": redact_text(self.evidence),
         }
 
 
@@ -274,6 +258,8 @@ def make_finding(
         }
     )
     finding_id = f"FND-{compute_sha256(id_seed)[:16]}"
+    safe_message = redact_text(message, max_len=400)
+    safe_evidence = redact_text(redacted_evidence)
     return Finding(
         finding_id=finding_id,
         rule_id=rule_id,
@@ -283,8 +269,8 @@ def make_finding(
         verdict_impact=verdict_impact,
         event_id=event_id,
         sequence=sequence,
-        message=message,
-        evidence=redacted_evidence,
+        message=safe_message,
+        evidence=safe_evidence,
     )
 
 
@@ -304,7 +290,7 @@ class CallAuditResult:
 
     def to_canonical_dict(self) -> dict[str, Any]:
         return {
-            "call_id": self.call_id,
+            "call_id": redact_identifier(self.call_id),
             "verdict": self.verdict.value,
             "policy_id": self.policy_id,
             "policy_version": self.policy_version,

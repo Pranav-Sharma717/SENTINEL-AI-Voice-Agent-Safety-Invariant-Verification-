@@ -835,6 +835,197 @@
         ]
       }
     ],
-    "measurement_phase": "Phase 5 release-candidate validation (--stream-out, --temp-dir out/_bench_tmp)"
+    "measurement_phase": "Phase 5 historical RC validation (--stream-out, prior to v1.0.1 worker-init optimization)"
+  },
+  "v101_release_candidate": {
+    "hardware": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "python_version": "3.12.10",
+      "cpu_model": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+      "logical_cores": 8,
+      "ram_gb": 7.7,
+      "execution_environment": "native",
+      "git_commit": "346ceca"
+    },
+    "profile": "nominal_mixed",
+    "seed": 42,
+    "repetitions": 3,
+    "chunk_size": 500,
+    "benchmarks": [
+      {
+        "num_calls_requested": 1000,
+        "dataset_generation_ms": 37.48,
+        "input_bytes": 1488654,
+        "sequential": {
+          "total_input_records": 1000,
+          "accepted_calls": 979,
+          "rejected_records": 21,
+          "duplicate_calls_skipped": 0,
+          "total_events_processed": 6707,
+          "wall_clock_ms": 354.322,
+          "parse_ms": 86.011,
+          "core_verify_ms": 201.367,
+          "serialization_ms": 32.601,
+          "records_per_second": 2822.3,
+          "accepted_calls_per_second": 2763.03,
+          "events_per_second": 18929.14,
+          "latency_ms": {
+            "p50": 0.1786,
+            "p95": 0.4356,
+            "p99": 0.8165,
+            "samples": 979
+          },
+          "verdict_counts": {
+            "PASS": 752,
+            "REVIEW": 61,
+            "FAIL": 166
+          },
+          "canonical_sample_digest": "35dfcfbc506f23cb5e4b6ec95e7ac037c77b493e3875232870bca8ec3f6a2f9e",
+          "wall_ms_runs": [
+            365.674,
+            354.322,
+            319.16
+          ],
+          "python_tracemalloc_peak_mb": 0.3,
+          "process_peak_rss_mb": 29.688
+        },
+        "parallel_comparisons": [
+          {
+            "total_input_records": 1000,
+            "accepted_calls": 979,
+            "rejected_records": 21,
+            "duplicate_calls_skipped": 0,
+            "total_events_processed": 6707,
+            "wall_clock_ms": 748.256,
+            "records_per_second": 1336.44,
+            "accepted_calls_per_second": 1308.38,
+            "events_per_second": 8963.51,
+            "latency_ms": {
+              "p50": 0.2432,
+              "p95": 0.9946,
+              "p99": 1.3888,
+              "samples": 49
+            },
+            "max_single_worker_peak_rss_mb": 25.617,
+            "verdict_counts": {
+              "PASS": 752,
+              "REVIEW": 61,
+              "FAIL": 166
+            },
+            "canonical_sample_digest": "35dfcfbc506f23cb5e4b6ec95e7ac037c77b493e3875232870bca8ec3f6a2f9e",
+            "executor": "ProcessPoolExecutor",
+            "workers": 4,
+            "parent_process_peak_rss_mb": 32.363,
+            "speedup_vs_seq": 0.474,
+            "matches_sequential_digest": true
+          }
+        ]
+      },
+      {
+        "num_calls_requested": 10000,
+        "dataset_generation_ms": 831.64,
+        "input_bytes": 15483344,
+        "sequential": {
+          "total_input_records": 10000,
+          "accepted_calls": 9814,
+          "rejected_records": 186,
+          "duplicate_calls_skipped": 0,
+          "total_events_processed": 69524,
+          "wall_clock_ms": 6926.221,
+          "parse_ms": 1614.386,
+          "core_verify_ms": 3917.039,
+          "serialization_ms": 657.814,
+          "records_per_second": 1443.79,
+          "accepted_calls_per_second": 1416.93,
+          "events_per_second": 10037.8,
+          "latency_ms": {
+            "p50": 0.2904,
+            "p95": 1.0712,
+            "p99": 2.1141,
+            "samples": 9814
+          },
+          "verdict_counts": {
+            "PASS": 7679,
+            "REVIEW": 573,
+            "FAIL": 1562
+          },
+          "canonical_sample_digest": "63871e8bb73b4928da7d1ef43f2c37d6b04c1344584073ab3fedcd44d968e833",
+          "wall_ms_runs": [
+            6742.545,
+            8876.445,
+            6926.221
+          ],
+          "python_tracemalloc_peak_mb": 3.428,
+          "process_peak_rss_mb": 32.363
+        },
+        "parallel_comparisons": [
+          {
+            "total_input_records": 10000,
+            "accepted_calls": 9814,
+            "rejected_records": 186,
+            "duplicate_calls_skipped": 0,
+            "total_events_processed": 69524,
+            "wall_clock_ms": 2362.353,
+            "records_per_second": 4233.07,
+            "accepted_calls_per_second": 4154.33,
+            "events_per_second": 29429.98,
+            "latency_ms": {
+              "p50": 0.2886,
+              "p95": 1.1119,
+              "p99": 1.5741,
+              "samples": 486
+            },
+            "max_single_worker_peak_rss_mb": 27.012,
+            "verdict_counts": {
+              "PASS": 7679,
+              "REVIEW": 573,
+              "FAIL": 1562
+            },
+            "canonical_sample_digest": "63871e8bb73b4928da7d1ef43f2c37d6b04c1344584073ab3fedcd44d968e833",
+            "executor": "ProcessPoolExecutor",
+            "workers": 4,
+            "parent_process_peak_rss_mb": 34.477,
+            "speedup_vs_seq": 2.932,
+            "matches_sequential_digest": true
+          }
+        ]
+      },
+      {
+        "num_calls_requested": 100000,
+        "dataset_generation_ms": 6318.39,
+        "input_bytes": 154678836,
+        "sequential": null,
+        "parallel_comparisons": [
+          {
+            "total_input_records": 100000,
+            "accepted_calls": 98010,
+            "rejected_records": 1990,
+            "duplicate_calls_skipped": 0,
+            "total_events_processed": 694235,
+            "wall_clock_ms": 17985.773,
+            "records_per_second": 5559.95,
+            "accepted_calls_per_second": 5449.31,
+            "events_per_second": 38599.12,
+            "latency_ms": {
+              "p50": 0.313,
+              "p95": 1.0372,
+              "p99": 1.9493,
+              "samples": 4898
+            },
+            "max_single_worker_peak_rss_mb": 27.176,
+            "verdict_counts": {
+              "PASS": 76312,
+              "REVIEW": 5956,
+              "FAIL": 15742
+            },
+            "canonical_sample_digest": "af4f9b9cef5ee708ceade83c3bc0917b7a9ea9d9b0953b40f24a8ff41c38f3d7",
+            "executor": "ProcessPoolExecutor",
+            "workers": 4,
+            "parent_process_peak_rss_mb": 53.918
+          }
+        ]
+      }
+    ],
+    "measurement_phase": "v1.0.1 release-candidate validation (--stream-out, --temp-dir out/_bench_tmp)"
   }
 }
