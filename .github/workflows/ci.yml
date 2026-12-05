@@ -22,8 +22,8 @@ jobs:
 
       - name: Run full test suite and branch coverage
         env:
-          PYTHONPATH: src
-        run: pytest -v --cov=sentinel --cov-branch --cov-report=term-missing
+          PYTHONPATH: src:.
+        run: python -m pytest -v --cov=sentinel --cov-branch --cov-report=term-missing
 
       - name: Run independent evaluation and challenge corpora
         env:
