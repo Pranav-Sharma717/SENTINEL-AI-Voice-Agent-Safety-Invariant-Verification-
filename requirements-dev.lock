@@ -1,0 +1,12 @@
+# Pinned development and test dependencies for Sentinel (Python 3.12)
+# Core runtime has zero external dependencies (Python 3.12 stdlib only).
+colorama==0.4.6
+coverage==7.18.0
+hypothesis==6.170.28
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pygments==2.21.0
+pytest==9.2.0
+pytest-cov==7.1.0
+sortedcontainers==2.4.0

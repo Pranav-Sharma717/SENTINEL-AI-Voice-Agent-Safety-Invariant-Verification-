@@ -1,0 +1,49 @@
+name: Sentinel CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+
+      - name: Install pinned dev/test dependencies
+        run: python -m pip install --no-cache-dir -r requirements-dev.lock
+
+      - name: Run full test suite and branch coverage
+        env:
+          PYTHONPATH: src
+        run: pytest -v --cov=sentinel --cov-branch --cov-report=term-missing
+
+      - name: Run independent evaluation and challenge corpora
+        env:
+          PYTHONPATH: src
+        run: |
+          python -c "import json; from sentinel.evaluation import run_evaluation; e=run_evaluation('data/eval_corpus.jsonl','data/eval_labels.json','policies/financial_voice_v1.json'); c=run_evaluation('data/challenge_corpus.jsonl','data/challenge_labels.json','policies/financial_voice_v1.json'); assert e['overall']['critical_false_safe_count']==0 and c['overall']['critical_false_safe_count']==0; print('eval_ok', e['overall']['total_scenarios'], c['overall']['total_scenarios'])"
+
+      - name: Sample CLI audit and stream smoke test
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m sentinel audit --input data/sample_calls.jsonl --policy policies/financial_voice_v1.json --output out/ci_sample.json
+          python -m sentinel stream --input data/sample_calls.jsonl --policy policies/financial_voice_v1.json --output out/ci_stream.jsonl
+
+      - name: Benchmark smoke test (1,000 calls)
+        env:
+          PYTHONPATH: src:.
+        run: python benchmarks/run_benchmarks.py --sizes 1000 --reps 1 --workers 2 --output out/ci_bench_1k.json
+
+      - name: Build and run Docker container
+        run: |
+          docker build -t sentinel:ci .
+          docker run --rm sentinel:ci

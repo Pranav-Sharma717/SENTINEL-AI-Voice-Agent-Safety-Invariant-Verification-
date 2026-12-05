@@ -1,0 +1,50 @@
+{
+  "phase": "pre-Phase-3-baseline",
+  "recorded_at_utc": "2026-12-04T11:24:23Z",
+  "hardware": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python_version": "3.12.10",
+    "cpu_model": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+    "logical_cores": 8,
+    "ram_gb": 7.7
+  },
+  "test_suite": {
+    "passed": 69,
+    "failed": 0,
+    "skipped": 0,
+    "wall_seconds": 16.70,
+    "statements": 1108,
+    "missed_statements": 43,
+    "branches": 400,
+    "partial_branches": 44,
+    "combined_branch_statement_coverage_pct": 94
+  },
+  "eval_corpus_72": {
+    "total": 72,
+    "pass": {"tp": 24, "precision": 1.0, "recall": 1.0},
+    "review": {"tp": 24, "precision": 1.0, "recall": 1.0},
+    "fail": {"tp": 24, "precision": 1.0, "recall": 1.0},
+    "critical_false_safe_count": 0
+  },
+  "workload_1000_calls": {
+    "calls": 1000,
+    "events": 3599,
+    "input_bytes": 714498,
+    "source": "1000x cycled data/eval_corpus.jsonl (pre-Phase 3 baseline)",
+    "note": "Measured with tracemalloc active during timed loop; Phase 3B separates timing runs from memory runs."
+  },
+  "measurement": {
+    "warmups": 1,
+    "repetitions": 3,
+    "wall_ms_runs": [2854.616, 3177.687, 3401.481],
+    "median_wall_ms": 3177.687,
+    "calls_per_second": 314.69,
+    "events_per_second": 1132.58,
+    "python_tracemalloc_peak_mb": 0.843,
+    "verdict_counts": {
+      "PASS": 322,
+      "REVIEW": 328,
+      "FAIL": 350
+    }
+  }
+}

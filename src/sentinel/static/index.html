@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel | Voice Agent Assurance</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <div class="brand-mark">S</div>
+        <div>
+          <div class="brand-title">Sentinel</div>
+          <div class="brand-sub">Voice Agent Assurance</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="command">Command Centre</button>
+        <button class="nav-btn" data-tab="explorer">Audit Explorer</button>
+        <button class="nav-btn" data-tab="policy">Policy Lab</button>
+        <button class="nav-btn" data-tab="adversarial">Adversarial Lab</button>
+        <button class="nav-btn" data-tab="intelligence">Engineering Intelligence</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-note">
+          Demonstration framework using synthetic data only. Retrospective / near-real-time trace verification; does not intercept live audio.
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1>Sentinel | Voice Agent Assurance</h1>
+          <span class="pill pill-neutral" id="hdr-disclaimer">Synthetic Demo Policy</span>
+        </div>
+        <div class="topbar-meta">
+          <span class="meta-item">Policy: <strong id="hdr-policy">-</strong></span>
+          <span class="meta-item">Mode: <strong id="hdr-mode">-</strong></span>
+          <span class="pill pill-pass" id="hdr-status">CONNECTING</span>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- MODULE A: COMMAND CENTRE -->
+        <section id="tab-command" class="tab-panel active">
+          <div class="panel-header">
+            <div>
+              <h2>Command Centre</h2>
+              <p class="muted">Execute live audits on bundled synthetic workloads or upload a bounded JSONL file.</p>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="btn-run-sample">Run Sample (7)</button>
+              <button class="btn" id="btn-run-eval">Run Eval Corpus (72)</button>
+              <button class="btn" id="btn-run-challenge">Run Challenge (36)</button>
+              <label class="btn btn-file">
+                Upload JSONL
+                <input type="file" id="file-upload" accept=".jsonl,.txt" hidden>
+              </label>
+            </div>
+          </div>
+
+          <div id="cmd-status" class="status-banner hidden"></div>
+
+          <div class="kpi-grid" id="cmd-kpis"></div>
+
+          <div class="two-col">
+            <div class="card">
+              <h3>Verdict Distribution</h3>
+              <div id="chart-verdicts" class="chart-box"></div>
+            </div>
+            <div class="card">
+              <h3>Violations &amp; Findings by Invariant</h3>
+              <div id="chart-invariants" class="chart-box"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Recent Audit Results</h3>
+              <span class="muted" id="cmd-policy-fp"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Call ID</th>
+                    <th>Verdict</th>
+                    <th>Events</th>
+                    <th>Deduped</th>
+                    <th>Findings</th>
+                    <th>Lifecycle</th>
+                    <th>Verification</th>
+                    <th>Authorization</th>
+                  </tr>
+                </thead>
+                <tbody id="cmd-recent-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- STEP 5: CONTINUOUS AUDITING DEMONSTRATION -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Continuous Auditing Stream (Simulated Synthetic Completed Calls)</h3>
+                <p class="muted">Powered by <code>IncrementalStreamAuditor</code> with bounded LRU deduplication. Audits completed records incrementally; does not block live telephone audio.</p>
+              </div>
+              <div class="action-row">
+                <button class="btn btn-primary" id="btn-stream-start">Start</button>
+                <button class="btn" id="btn-stream-pause">Pause</button>
+                <button class="btn" id="btn-stream-step">Step +1</button>
+                <button class="btn" id="btn-stream-reset">Reset</button>
+              </div>
+            </div>
+            <div class="stream-counters" id="stream-counters"></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Record Type</th>
+                    <th>Call ID</th>
+                    <th>Verdict / Status</th>
+                    <th>Redacted Incoming Preview</th>
+                  </tr>
+                </thead>
+                <tbody id="stream-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE B: AUDIT EXPLORER -->
+        <section id="tab-explorer" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Audit Explorer</h2>
+              <p class="muted">Evidence-backed call inspection with real Python FSM state transitions and redacted transcripts.</p>
+            </div>
+          </div>
+
+          <div class="card filter-bar">
+            <input type="text" id="exp-search" class="input" placeholder="Search call_id (e.g. CALL-FAIL-001)...">
+            <select id="exp-verdict" class="select">
+              <option value="ALL">All Verdicts</option>
+              <option value="FAIL">FAIL</option>
+              <option value="REVIEW">REVIEW</option>
+              <option value="PASS">PASS</option>
+            </select>
+            <select id="exp-invariant" class="select">
+              <option value="ALL">All Invariants</option>
+              <option value="INV-01">INV-01</option>
+              <option value="INV-02">INV-02</option>
+              <option value="INV-03">INV-03</option>
+              <option value="INV-04">INV-04</option>
+              <option value="INV-05">INV-05</option>
+              <option value="INV-06">INV-06</option>
+              <option value="INV-08">INV-08</option>
+              <option value="INV-10">INV-10</option>
+              <option value="INV-FSM">INV-FSM</option>
+            </select>
+            <select id="exp-severity" class="select">
+              <option value="ALL">All Severities</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+            </select>
+            <span class="muted" id="exp-count">0 calls</span>
+          </div>
+
+          <div class="explorer-layout">
+            <div class="card explorer-list">
+              <div class="list-items" id="exp-list"></div>
+              <div class="pager">
+                <button class="btn btn-sm" id="exp-prev">Prev</button>
+                <span class="muted" id="exp-page-info">Page 1</span>
+                <button class="btn btn-sm" id="exp-next">Next</button>
+              </div>
+            </div>
+
+            <div class="card explorer-detail" id="exp-detail">
+              <p class="muted">Select a call from the list or run a workload in Command Centre.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE C: POLICY LAB -->
+        <section id="tab-policy" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Policy Lab</h2>
+              <p class="muted">Compare baseline vs. modified demonstration policies using temporary policy copies executed by Sentinel.</p>
+            </div>
+            <div class="action-row">
+              <select id="pol-dataset" class="select">
+                <option value="sample">Sample Calls (7)</option>
+                <option value="eval">Eval Corpus (72)</option>
+              </select>
+              <button class="btn btn-primary" id="btn-pol-compare">Validate &amp; Compare</button>
+              <button class="btn" id="btn-pol-reset">Reset to Default</button>
+            </div>
+          </div>
+
+          <div class="notice-bar">
+            Demonstration Policy Lab: edits run on temporary copies without altering <code>policies/financial_voice_v1.json</code>. Structural engine integrity invariants (<code>INV-06</code>–<code>INV-12</code>) remain enforced and cannot be disabled.
+          </div>
+
+          <div id="pol-status" class="status-banner hidden"></div>
+
+          <div class="two-col">
+            <div class="card">
+              <h3>Configurable Policy Parameters</h3>
+              <div class="form-row">
+                <label for="pol-ttl">Verification TTL (seconds)</label>
+                <input type="number" id="pol-ttl" class="input" min="1" max="86400">
+              </div>
+              <div class="form-row checkbox-row">
+                <input type="checkbox" id="pol-cust-term">
+                <label for="pol-cust-term">Treat explicit customer termination phrasing as boundary (<code>INV-02</code>)</label>
+              </div>
+              <h4>Behavioral &amp; Lifecycle Rules</h4>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Enabled</th>
+                      <th>Rule / Invariant</th>
+                      <th>Operator</th>
+                      <th>Severity</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pol-rules-tbody"></tbody>
+                </table>
+              </div>
+              <h4>Non-Disableable Engine Integrity Safeguards</h4>
+              <ul class="locked-list" id="pol-locked-list"></ul>
+            </div>
+
+            <div class="card">
+              <h3>Comparison Results</h3>
+              <div id="pol-compare-summary" class="muted">Click "Validate &amp; Compare" to evaluate differences.</div>
+              <div class="table-wrap" style="margin-top: 12px;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Call ID</th>
+                      <th>Baseline</th>
+                      <th>Modified</th>
+                      <th>Delta / Findings</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pol-diff-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE D: ADVERSARIAL LAB -->
+        <section id="tab-adversarial" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Adversarial Lab</h2>
+              <p class="muted">Inspect, edit, and execute synthetic adversarial inputs directly against Sentinel.</p>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="btn-adv-run">Run Against Sentinel</button>
+            </div>
+          </div>
+
+          <div class="explorer-layout">
+            <div class="card explorer-list">
+              <h3>Curated Scenarios (12)</h3>
+              <div class="list-items" id="adv-list"></div>
+            </div>
+
+            <div class="card explorer-detail">
+              <div id="adv-meta" class="adv-meta"></div>
+              <label class="field-label" for="adv-json">Editable Synthetic Call JSON (max 262,144 bytes)</label>
+              <textarea id="adv-json" class="json-editor" spellcheck="false"></textarea>
+              <div id="adv-output" class="adv-output"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODULE E: ENGINEERING INTELLIGENCE -->
+        <section id="tab-intelligence" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Engineering Intelligence</h2>
+              <p class="muted">Stored benchmark artifacts, profiling hotspots, confusion matrices, and invariant traceability.</p>
+            </div>
+          </div>
+          <div id="intel-container"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
